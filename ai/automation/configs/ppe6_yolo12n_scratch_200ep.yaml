@@ -1,0 +1,5 @@
+dataset: ppe_6class
+model: yolo12n_scratch
+epochs: 200
+patience: 200
+seed: 0
