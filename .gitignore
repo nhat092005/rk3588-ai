@@ -1,14 +1,13 @@
 __pycache__/
 .pytest_cache/
 
-# Data: only the data cards are tracked. raw/ is the original download,
-# processed/ is rebuilt by scripts/data/prepare_<ds>.py.
 data/**
 !data/*/
 !data/*/DATA_CARD.md
 
-# Run outputs that are heavy or regenerable. Metrics, configs and result
-# JSON stay tracked.
+experiments/runs/*/
+experiments/leaderboards/
+
 experiments/runs/*/weights/
 experiments/runs/*/logs/
 experiments/golden/logs/
@@ -16,3 +15,8 @@ experiments/runs/*/plots/sample_predictions/
 experiments/**/*.onnx
 experiments/**/*.log.gz
 experiments/npu/**/results/
+
+experiments/bench_models/*
+!experiments/bench_models/summary/
+experiments/bench_models/summary/*
+!experiments/bench_models/summary/README.md
