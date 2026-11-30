@@ -10,20 +10,20 @@
   },
   "repos": {
     "ai": {
-      "commit": "d654403da884d61edafc29a605d5e5b91986dd73",
-      "dirty": false
+      "commit": "696a368f5cc04e8cb3fc4c17ef43f9e18679f017",
+      "dirty": true
     },
     "common": {
-      "commit": "844bb506f1a9534a43a0771885fb2ae4bfb60aab",
+      "commit": "bab9a4168901b2d22e73b646fb828d224334fbf8",
       "dirty": false
     }
   },
   "ultralytics_version": "8.4.154",
   "torch_version": "2.4.0+cu124",
   "eval_set": "ppe6_test",
-  "dataset": "huang_cheng_ppe_6class_3050",
+  "dataset": "ppe_6class",
   "split": "test",
-  "n_images": 305,
+  "n_images": 350,
   "classes": [
     "Helmet",
     "NoHelmet",
@@ -32,53 +32,53 @@
     "RegularHat",
     "Person"
   ],
-  "dataset_fingerprint": "35e27f1100f8b555231b1acef3c12cb519cfa4ff4fd80d64da8bb9b83c87fca0",
-  "precision": 0.0057,
-  "recall": 0.0482,
-  "map50": 0.0005,
+  "dataset_fingerprint": "18969fcd5e32aef5148dc2860195f0d913b7b866bd83d367185fb1ef9eb5ee70",
+  "precision": 0.0061,
+  "recall": 0.0489,
+  "map50": 0.0006,
   "map50_95": 0.0002,
   "per_class": {
     "Helmet": {
       "precision": 0.0105,
-      "recall": 0.2662,
-      "ap50": 0.0028,
+      "recall": 0.2637,
+      "ap50": 0.0029,
       "ap50_95": 0.001,
-      "instances": 725
+      "instances": 823
     },
     "NoHelmet": {
       "precision": 0.0,
       "recall": 0.0,
       "ap50": 0.0,
       "ap50_95": 0.0,
-      "instances": 291
+      "instances": 305
     },
     "NoVest": {
-      "precision": 0.0011,
-      "recall": 0.0064,
+      "precision": 0.0012,
+      "recall": 0.0074,
       "ap50": 0.0,
       "ap50_95": 0.0,
-      "instances": 932
+      "instances": 952
     },
     "Vest": {
-      "precision": 0.0038,
-      "recall": 0.0064,
-      "ap50": 0.0,
+      "precision": 0.0068,
+      "recall": 0.0123,
+      "ap50": 0.0002,
       "ap50_95": 0.0,
-      "instances": 470
+      "instances": 568
     },
     "RegularHat": {
       "precision": 0.0,
       "recall": 0.0,
       "ap50": 0.0,
       "ap50_95": 0.0,
-      "instances": 511
+      "instances": 517
     },
     "Person": {
-      "precision": 0.0187,
-      "recall": 0.0103,
+      "precision": 0.0182,
+      "recall": 0.0102,
       "ap50": 0.0004,
       "ap50_95": 0.0001,
-      "instances": 1453
+      "instances": 1571
     }
   },
   "golden_weights": "yolov8n.pt",
