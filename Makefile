@@ -10,7 +10,7 @@ PY           := ../.venv/bin/python
 LOGTEE       := $(PY) scripts/logtee.py
 RUN_DIR       = experiments/runs/$(RUN)
 CORE_MASK    ?= AUTO
-BOARD_IMAGES ?= data/huang_cheng_ppe_6class_3050/test/images
+BOARD_IMAGES ?= data/ppe_6class/test/images
 comma        := ,
 # Ultralytics must not pip-install into the venv (it silently changed onnx/onnxslim before); only make sync changes it
 export YOLO_AUTOINSTALL = False

@@ -77,10 +77,10 @@ def test_protocol_constants():
 
 def test_eval_sets():
     assert evaluator.EVAL_SETS == {
-        "ppe6_test": ("huang_cheng_ppe_6class_3050", "test")
+        "ppe6_test": ("ppe_6class", "test")
     }
     assert evaluator.EVAL_SETS_BY_DATASET == {
-        "huang_cheng_ppe_6class_3050": ["ppe6_test"]
+        "ppe_6class": ["ppe6_test"]
     }
 
 
