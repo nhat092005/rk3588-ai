@@ -114,6 +114,7 @@ def main() -> None:
         seed=cfg["seed"],
         device=cfg.get("device", "0"),
         optimizer=cfg.get("optimizer", "auto"),
+        patience=cfg.get("patience", 100),
         project=str(RUNS_DIR),
         run_name=run_id,
         pretrained=getattr(model_module, "PRETRAINED", None),

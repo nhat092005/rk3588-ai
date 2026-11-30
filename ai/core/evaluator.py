@@ -43,13 +43,13 @@ IOU_THRESHOLDS = torch.linspace(0.5, 0.95, 10)
 # eval set name -> (dataset folder in data/, split key in its data.yaml)
 EVAL_SETS = {
     "ppe6_test": (
-        "huang_cheng_ppe_6class_3050",
+        "ppe_6class",
         "test",
-    ),  # common test set for every model (305 images)
+    ),  # common test set for every model (350 images)
 }
 # Eval sets reported for a model trained on each dataset.
 EVAL_SETS_BY_DATASET = {
-    "huang_cheng_ppe_6class_3050": ["ppe6_test"],
+    "ppe_6class": ["ppe6_test"],
 }
 
 # A backend maps a uint8 RGB NCHW batch (1, 3, imgsz, imgsz) and its

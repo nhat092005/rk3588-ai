@@ -15,7 +15,7 @@ PC side of PPE detection on RK3588: datasets, training, export, evaluation, and 
 | `ai/npu/latency/` | `trace_log`, `summarize`, `diff_cores`, `conv_split`: read the log of `npu_trace.c` (task kinds, rows per core, registers that differ between the 3 cores, how each conv is split) | Migrated |
 | `ai/research/`, `ai/npu/` (rest) | Research lines and NPU studies | Migrated on demand, closed ones stay in `legacy-final` |
 | `experiments/`, `results/` | Measurements produced by this repo. The imported 5-class run and its leaderboard were removed on 2026-11-25 with the 5-class data | Migrated |
-| `data/` | Datasets (only `DATA_CARD.md` tracked): `huang_cheng_ppe_6class_3050` (6 classes, `data.yaml` in the folder, no prepare step) | Migrated |
+| `data/` | Datasets (only `DATA_CARD.md` tracked): `ppe_6class` (6 classes, `data.yaml` in the folder, `raw/` plus split symlinks rebuilt by `scripts/data/prepare_ppe6.py`) | Migrated |
 | `scripts/` | `logtee.py` (command log with repo states) | Migrated |
 | `tests/` | Equivalence tests against legacy fixtures | |
 | `Makefile` | Targets of this repo (`make help`), board settings from the meta-repo `board.mk` | Migrated |
