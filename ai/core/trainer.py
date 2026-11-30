@@ -22,6 +22,7 @@ class TrainConfig:
     # Ultralytics default; auto picks the optimizer and ignores lr0 and
     # momentum, so they are not set here
     optimizer: str = "auto"
+    patience: int = 100  # Ultralytics default; early-stop window in epochs
     project: str | None = None  # Output directory for run artifacts
     run_name: str = "train"
     # weights to load into a yaml-built model; None keeps default
@@ -41,6 +42,7 @@ def train(cfg: TrainConfig) -> YOLO:
         seed=cfg.seed,
         device=cfg.device,
         optimizer=cfg.optimizer,
+        patience=cfg.patience,
         project=cfg.project,
         name=cfg.run_name,
         exist_ok=True,
