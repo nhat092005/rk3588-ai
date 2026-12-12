@@ -1,4 +1,4 @@
-"""Tests for ai.core.rknn against legacy-final outputs on real data."""
+"""Tests for ai.core.rknn against frozen outputs on real data."""
 
 import json
 import os

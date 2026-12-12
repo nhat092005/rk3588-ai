@@ -1,4 +1,4 @@
-"""Tests for ai.core against legacy-final fixtures.
+"""Tests for ai.core against frozen fixtures.
 
 Full evaluation (evaluate() on ppe6_test) is covered by the golden test
 (make golden-test).
@@ -56,7 +56,7 @@ def test_rknn_dump_backend_rejects_other_input(tmp_path):
 
 
 def test_protocol_constants():
-    # The legacy fixture holds protocol v1. v2 makes the input size a
+    # The fixture holds protocol v1. v2 makes the input size a
     # parameter, every other constant is unchanged.
     got = [
         evaluator.IMGSZ,

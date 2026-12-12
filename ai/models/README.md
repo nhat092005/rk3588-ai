@@ -13,4 +13,4 @@ One folder per model, no training logic.
 2. A custom architecture also needs `<name>.yaml` in the folder.
 3. Add a config in `ai/automation/configs/` with `model: <name>` (checked by `tests/test_models.py`).
 
-Weights download into `~/.cache/ultralytics/weights/`. Older models (ReLU, no-DFL, all-core, ...) stay in `legacy-final:ai/models/`, see `LEGACY.md`.
+Weights download into `~/.cache/ultralytics/weights/`.

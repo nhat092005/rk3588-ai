@@ -17,7 +17,6 @@ PC side of PPE detection on RK3588: datasets, training, export, evaluation, and 
 | `data/` | Datasets. Only `DATA_CARD.md` is tracked |
 | `experiments/`, `results/` | Runs, notes, tables |
 | `scripts/` | Data preparation, figures, command log |
-| [`LEGACY.md`](LEGACY.md) | Map of what stayed in the old repo |
 
 ## Run
 
@@ -53,4 +52,4 @@ The board has no git checkout: scripts take the PC repo state from `python -m ai
 
 ## Tests
 
-`test_core`, `test_rknn` and `test_npu_trace` check against legacy fixtures, written once by `tests/make_fixtures.py` and `tests/make_trace_fixtures.py` at tag `legacy-final`. The others are plain unit tests.
+`test_core`, `test_rknn` and `test_npu_trace` check against frozen expected outputs in `tests/fixtures/` (origin: [`tests/fixtures/README.md`](tests/fixtures/README.md)). The others are plain unit tests.
