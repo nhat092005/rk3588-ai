@@ -15,8 +15,3 @@ experiments/runs/*/plots/sample_predictions/
 experiments/**/*.onnx
 experiments/**/*.log.gz
 experiments/npu/**/results/
-
-experiments/bench_models/*
-!experiments/bench_models/summary/
-experiments/bench_models/summary/*
-!experiments/bench_models/summary/README.md

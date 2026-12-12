@@ -1,4 +1,6 @@
-"""Draw the figures and tables of the 8-model bench.
+"""Draw the figures and tables of the 9-model bench.
+
+The 9 models are 8 Ultralytics models and the custom ANC1.
 
 Inputs: every finished run (a directory with ``eval/``) under
 ``experiments/runs/`` named ``ppe_6class_<model>_scratch_*``. One run
@@ -7,25 +9,30 @@ gives ``metrics.csv`` (per-epoch validation), ``eval/pt_fp32_ppe6_test
 the board NPU, replayed on the PC, protocol v2), ``complexity.json``,
 ``bench/tier1_int8_CORE_0_1_2*.json`` (eval_perf latency, one file per
 session) with ``*_layers.json`` (per-layer table) and
-``bench/tier2_int8_CORE_0_1_2.json`` (RKNNLite on the board, the
-``post`` field is the CPU post-processing time per image).
+``bench/tier2_int8_CORE_0_1_2.json`` (RKNNLite on the board, NPU-decode
+form: pre, npu and post time per image) and
+``bench/tier2_int8_6out_CORE_0_1_2.json`` (same, CPU-decode form, decode
+and NMS timed apart).
 
 ``DIR/report/`` holds the figures in the order of the write-up, the
 tables and the captions. At most four panels per image, tagged (a),
 (b), ... under each plot.
 
-* report 01: validation mAP50-95 against epoch, one line per model;
+* report 05: validation mAP50-95 against epoch, one line per model;
   (a) epochs 1 to 200, (b) epochs 150 to 200 enlarged.
-* report 02: (a) parameters, (b) GFLOPs, (c) test AP50-95, FP32 next to
-  INT8, (d) FP32 test AP50-95 of each class (heat map).
-* report 03: (a) NPU latency (eval_perf) with the CPU post-processing
-  time stacked on it, (b) share of the layer time by operator placement
-  (NPU on several cores, NPU on one core, NPU without workload, CPU).
+* report 06: (a) parameters, (b) GFLOPs.
+* report 07: test AP50-95, FP32 next to the two INT8 forms.
+* report 08: FP32 test AP50-95 of each class (heat map).
+* report 09: time per image of the chain around the model (preprocess,
+  NPU, CPU decode, NMS and scale back), (a) NPU-decode form, (b)
+  CPU-decode form; both from Tier 2 (p50, mean over seeds).
+* report 10: share of the layer time by operator placement (NPU on
+  several cores, NPU on one core, NPU without workload, CPU).
 * Table T: the numbers of all figures (tables.md and table_T.tex).
 
-A bar is the mean over seeds; the NPU latency of a model is the median
-of its eval_perf sessions (3 seeds x 3 sessions). No error bars: the
-standard deviations are in Table T.
+A bar is the mean over seeds; the NPU latency of Table T is the median
+of the eval_perf sessions of a model (3 seeds x 3 sessions). No error
+bars: the standard deviations are in Table T.
 
 The look follows ``deploy/tools/plot/plot_bench_infer.py``: serif text,
 full frame with inward ticks, no title (captions go to
@@ -47,7 +54,7 @@ import matplotlib as mpl
 
 mpl.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.patches import Patch
+from matplotlib.patches import Patch, Rectangle
 
 from ai.paths import RUNS_DIR
 
@@ -55,6 +62,7 @@ BLACK = "#000000"
 GRID = "#d0d0d0"
 FP32_FILE = "pt_fp32_ppe6_test.json"
 INT8_FILE = "rknn_int8_ppe6_test.json"
+INT8_6OUT_FILE = "rknn_int8_6out_ppe6_test.json"
 CORE = "CORE_0_1_2"
 # Fixed order and style per model, so a model keeps its look in every
 # figure: (run model name, label, colour, marker, linestyle, hollow).
@@ -62,6 +70,9 @@ CORE = "CORE_0_1_2"
 # figures (axis labels are 9 pt).
 CAPTION_PT = 9.84
 MODELS = [
+    # Not a stock Ultralytics model: custom NPU-friendly architecture
+    # (3 seeds, same protocol).
+    ("anc1_scratch", "ANC1", "#332288", "<", "-.", False),
     ("yolov5n_scratch", "YOLOv5n", "#0072B2", "o", "-", False),
     ("yolov6n_scratch", "YOLOv6n", "#D55E00", "s", "--", True),
     ("yolov8n_scratch", "YOLOv8n", "#009E73", "^", "-", False),
@@ -80,6 +91,17 @@ PLACEMENTS = [
     ("none", "NPU, no workload", "#999999", "..."),
     ("cpu", "CPU", "#D55E00", "xxx"),
 ]
+
+
+# Stages of the chain around the model, in run order: (key, label,
+# colour, hatch). Grey preprocess, blue NPU, purple decode, orange NMS.
+STAGES = [
+    ("pre", "Preprocess (CPU)", "#BBBBBB", ""),
+    ("npu", "NPU inference", "#0072B2", ""),
+    ("decode", "CPU decode", "#CC79A7", "\\\\\\"),
+    ("nms", "NMS and scale back (CPU)", "#E69F00", "///"),
+]
+T2_6OUT_FILE = f"tier2_int8_6out_{CORE}.json"
 
 
 def style_axes(ax: plt.Axes) -> None:
@@ -109,6 +131,20 @@ def read_json(path: Path) -> dict | None:
     return json.loads(path.read_text()) if path.exists() else None
 
 
+def stage_p50(t2: dict | None, nms: str) -> dict[str, float] | None:
+    """Return the p50 per stage of a Tier 2 file (decode 0 if none)."""
+    if t2 is None:
+        return None
+    lat = t2["latency_ms"]
+    return {
+        "pre": lat["pre"]["p50"],
+        "npu": lat["npu"]["p50"],
+        "decode": lat["decode"]["p50"] if "decode" in lat else 0.0,
+        "nms": lat[nms]["p50"],
+        "e2e": lat["e2e"]["p50"],
+    }
+
+
 def finished_runs() -> dict[str, list[dict]]:
     """Return, per run model name, the data of every finished run."""
     runs: dict[str, list[dict]] = defaultdict(list)
@@ -129,6 +165,7 @@ def finished_runs() -> dict[str, list[dict]]:
         ]
         layers = read_json(bench / f"tier1_int8_{CORE}_layers.json")
         post = read_json(bench / f"tier2_int8_{CORE}.json")
+        post6 = read_json(bench / T2_6OUT_FILE)
         name = run.name.removeprefix("ppe_6class_").split("_200ep")[0]
         runs[name].append(
             {
@@ -136,6 +173,7 @@ def finished_runs() -> dict[str, list[dict]]:
                 "val_map": [float(r[MAP_COLUMN]) for r in rows],
                 "test": json.loads(eval_path.read_text()),
                 "int8": read_json(run / "eval" / INT8_FILE),
+                "int8_6out": read_json(run / "eval" / INT8_6OUT_FILE),
                 "complexity": read_json(run / "complexity.json"),
                 "latency": sessions,
                 "layers": layers["layers"] if layers else None,
@@ -145,6 +183,10 @@ def finished_runs() -> dict[str, list[dict]]:
                 if sessions
                 else [],
                 "post_ms": post["latency_ms"]["post"]["p50"] if post else None,
+                "stages": {
+                    "NPU-decode": stage_p50(post, nms="post"),
+                    "CPU-decode": stage_p50(post6, nms="nms"),
+                },
             }
         )
     return runs
@@ -217,7 +259,7 @@ def convergence_figure(runs: dict, path: Path) -> None:
     fig, axes = plt.subplots(1, 2, figsize=(7.0, 3.0))
     panels = (
         (axes[0], "(a) Epochs 1 to 200", (0, 200), (0.45, 0.70)),
-        (axes[1], "(b) Epochs 150 to 200, enlarged", (150, 200), (0.65, 0.67)),
+        (axes[1], "(b) Epochs 150 to 200, enlarged", (150, 200), (0.65, 0.68)),
     )
     for name, label, color, _, line, _ in MODELS:
         if name not in runs:
@@ -261,15 +303,15 @@ def convergence_figure(runs: dict, path: Path) -> None:
     fig.legend(
         handles,
         labels,
-        loc="lower center",
-        ncol=8,
-        fontsize=7.5,
+        loc="upper center",
+        ncol=9,
+        fontsize=7.0,
         frameon=False,
-        columnspacing=1.0,
-        handlelength=2.0,
+        columnspacing=0.8,
+        handlelength=1.8,
     )
     fig.subplots_adjust(
-        left=0.075, right=0.975, top=0.97, bottom=0.351, wspace=0.27
+        left=0.075, right=0.975, top=0.88, bottom=0.27, wspace=0.27
     )
     centre_captions(fig, tags)
     fig.savefig(path, dpi=300)
@@ -301,22 +343,6 @@ class Panel:
     value: Callable[[dict, str], Pair]
     stack: Callable[[dict, str], float] | None = None  # second segment
     legend: tuple[str, str] | None = None  # names of bar and stack
-
-
-def latency_xy(runs: dict, name: str) -> Pair:
-    """Return the NPU latency: median and std of the sessions."""
-    values = latency_of(runs, name)
-    if not values:
-        return None
-    return statistics.median(values), statistics.pstdev(values)
-
-
-def latency_post_xy(runs: dict, name: str) -> Pair:
-    """Return NPU latency plus the CPU post-processing median."""
-    base = latency_xy(runs, name)
-    if base is None:
-        return None
-    return base[0] + post_of(runs, name), base[1]
 
 
 def cost_x(key: str) -> Callable[[dict, str], Pair]:
@@ -401,20 +427,23 @@ def grid_figure(
     runs: dict,
     items: list[tuple[Panel | Callable[[plt.Axes, dict], None], str]],
     path: Path,
+    ncols: int = 2,
+    tagged: bool = True,
+    col_width: float = 3.5,
+    w_pad: float | None = None,
 ) -> None:
-    """Draw one image of panels, two per row, tagged (a), (b), ....
+    """Draw one image of panels, ncols per row, tagged (a), (b), ....
 
     An item is a bar Panel or a function drawing on an axes, with the
     text of its caption.
     """
-    ncols = 2
     nrows = -(-len(items) // ncols)
     fig, axes = plt.subplots(
-        nrows, ncols, figsize=(3.5 * ncols, 3.4 * nrows), squeeze=False
+        nrows, ncols, figsize=(col_width * ncols, 3.4 * nrows), squeeze=False
     )
     tags = []
     for i, (ax, (kind, text)) in enumerate(zip(axes.flat, items, strict=True)):
-        tag = f"({'abcdef'[i]}) {text}"
+        tag = f"({'abcdef'[i]}) {text}" if tagged else text
         if isinstance(kind, Panel):
             bar_panel(ax, runs, kind, tag)
             tags.append((ax, ax.xaxis.label))
@@ -434,7 +463,7 @@ def grid_figure(
             ax.set_xlabel(tag, fontsize=CAPTION_PT, labelpad=6)
             art = ax.xaxis.label
         tags.append((ax, art))
-    fig.tight_layout()
+    fig.tight_layout(w_pad=w_pad)
     centre_captions(fig, tags)
     fig.savefig(path, dpi=300)
     plt.close(fig)
@@ -443,10 +472,11 @@ def grid_figure(
 def fp32_int8_panel(ax: plt.Axes, runs: dict) -> None:
     """Draw FP32 and INT8 test AP50-95 side by side per model."""
     shown = [m for m in MODELS if m[0] in runs]
-    width = 0.38
+    width = 0.27
     for offset, key, label, color, hatch in (
-        (-width / 2, "test", "FP32 (PC)", "#0072B2", ""),
-        (width / 2, "int8", "INT8 (NPU)", "#D55E00", "///"),
+        (-width, "test", "FP32 (PC)", "#0072B2", ""),
+        (0, "int8_6out", "INT8 CPU-decode", "#009E73", ""),
+        (width, "int8", "INT8 NPU-decode", "#D55E00", "///"),
     ):
         stats = [
             mean_std([r[key]["map50_95"] for r in runs[m[0]] if r[key]])
@@ -484,7 +514,9 @@ def fp32_int8_panel(ax: plt.Axes, runs: dict) -> None:
         fontsize=8,
         frameon=True,
         edgecolor=BLACK,
-        ncol=2,
+        ncol=3,
+        columnspacing=0.8,
+        handlelength=1.5,
     )
     style_axes(ax)
 
@@ -515,16 +547,170 @@ def per_class_panel(ax: plt.Axes, runs: dict) -> None:
                 ha="center",
                 va="center",
                 fontsize=8,
+                fontweight="bold"
+                if round(value, 3) == round(max(r[j] for r in grid), 3)
+                else "normal",
                 color="white" if value > (low + high) / 2 else BLACK,
             )
     ax.set_xticks(range(len(CLASSES)))
-    ax.set_xticklabels(CLASSES, fontsize=8, rotation=30, ha="right")
+    ax.set_xticklabels(CLASSES, fontsize=8)
+    ax.xaxis.tick_top()
     ax.set_yticks(range(len(shown)))
     ax.set_yticklabels([m[1] for m in shown], fontsize=8)
     ax.tick_params(direction="in", length=0)
     for side in ax.spines.values():
         side.set_color(BLACK)
         side.set_linewidth(0.8)
+
+
+def stages_of(runs: dict, name: str, form: str) -> dict[str, float]:
+    """Return the mean over seeds of each stage p50 (ms)."""
+    got = [r["stages"][form] for r in runs[name] if r["stages"][form]]
+    return {k: statistics.fmean(g[k] for g in got) for k in got[0]}
+
+
+def pipeline_panel(form: str) -> Callable[[plt.Axes, dict], None]:
+    """Return a panel of the stacked stage times of a decode form."""
+
+    def draw(ax: plt.Axes, runs: dict) -> None:
+        shown = [m for m in MODELS if m[0] in runs]
+        rows = [stages_of(runs, m[0], form) for m in shown]
+        left = [0.0] * len(shown)
+        for key, label, color, hatch in STAGES:
+            if key == "decode" and form == "NPU-decode":
+                continue  # the decode is inside the NPU graph
+            values = [r[key] for r in rows]
+            ax.barh(
+                range(len(shown)),
+                values,
+                left=left,
+                height=0.7,
+                color=color,
+                edgecolor=BLACK,
+                linewidth=0.5,
+                hatch=hatch,
+                label=label,
+            )
+            left = [a + b for a, b in zip(left, values, strict=True)]
+        for i, row in enumerate(rows):
+            ax.text(
+                left[i] + 0.8,
+                i,
+                f"{row['e2e']:.1f}",
+                va="center",
+                fontsize=7.5,
+                bbox={"facecolor": "white", "edgecolor": "none", "pad": 0.6},
+                zorder=5,
+            )
+        ax.set_yticks(range(len(shown)))
+        ax.set_yticklabels([m[1] for m in shown], fontsize=8)
+        ax.set_xlim(0, 72)
+        ax.set_ylim(len(shown) - 0.4, -0.6)
+        ax.set_xlabel("Time per image (ms)", fontsize=9)
+        style_axes(ax)
+        ax.grid(axis="y", visible=False)
+        ax.legend(
+            loc="lower center",
+            bbox_to_anchor=(0.5, 1.0),
+            fontsize=7.5,
+            frameon=False,
+            ncol=2,
+            columnspacing=0.8,
+            handletextpad=0.4,
+        )
+
+    return draw
+
+
+# Label offsets (dx, dy in points, ha) of Figure 11: below the point,
+# except the two points 0.4 ms apart, labelled on each side.
+BELOW = (0, -11, "center")
+SCATTER_OFFSETS = {
+    "ANC1": BELOW,
+    "YOLOv6n": BELOW,
+    "YOLOv9t": BELOW,
+    "YOLO12n": BELOW,
+}
+ZOOM_OFFSETS = {
+    "YOLOv8n": BELOW,
+    "YOLOv5n": BELOW,
+    "YOLOv10n": (-8, -3, "right"),
+    "YOLO11n": (8, -3, "left"),
+    "YOLO26n": (0, -14, "center"),
+}
+ZOOM_X = (19.5, 27.5)
+ZOOM_Y = (0.6315, 0.6385)
+
+
+def accuracy_latency_panel(
+    zoom: bool,
+) -> Callable[[plt.Axes, dict], None]:
+    """Return a panel of INT8 CPU-decode AP50-95 against the time.
+
+    A point is the mean over seeds. The zoom panel shows only the
+    models between 20 and 27 ms.
+    """
+
+    def draw(ax: plt.Axes, runs: dict) -> None:
+        offsets = ZOOM_OFFSETS if zoom else SCATTER_OFFSETS
+        for name, label, color, marker, _, hollow in MODELS:
+            if name not in runs or (zoom and label not in offsets):
+                continue
+            xs = [
+                r["stages"]["CPU-decode"]["e2e"]
+                for r in runs[name]
+                if r["stages"]["CPU-decode"]
+            ]
+            ys = [
+                r["int8_6out"]["map50_95"]
+                for r in runs[name]
+                if r["int8_6out"]
+            ]
+            x, y = statistics.fmean(xs), statistics.fmean(ys)
+            ax.scatter(
+                x,
+                y,
+                s=90 if marker == "*" else 48,
+                marker=marker,
+                linewidths=1.0,
+                facecolors="white" if hollow else color,
+                edgecolors=color,
+                zorder=4,
+            )
+            if not zoom and label in ZOOM_OFFSETS:
+                continue  # labelled in the zoom panel
+            dx, dy, ha = offsets[label]
+            ax.annotate(
+                label,
+                (x, y),
+                xytext=(dx, dy),
+                textcoords="offset points",
+                ha=ha,
+                fontsize=7,
+            )
+        ax.set_xlabel("End-to-end time per image (ms)", fontsize=9)
+        ax.set_ylabel("Test AP50-95, INT8 CPU-decode", fontsize=9, labelpad=10)
+        if zoom:
+            ax.set_xlim(*ZOOM_X)
+            ax.set_ylim(*ZOOM_Y)
+        else:
+            ax.set_xlim(5, 68)
+            ax.set_ylim(0.6285, 0.6585)
+            ax.add_patch(
+                Rectangle(
+                    (ZOOM_X[0], ZOOM_Y[0]),
+                    ZOOM_X[1] - ZOOM_X[0],
+                    ZOOM_Y[1] - ZOOM_Y[0],
+                    fill=False,
+                    edgecolor=BLACK,
+                    linestyle="--",
+                    linewidth=0.7,
+                    zorder=2,
+                )
+            )
+        style_axes(ax)
+
+    return draw
 
 
 def placement_shares(runs: dict, name: str) -> dict[str, float]:
@@ -607,6 +793,7 @@ def table_rows(runs: dict) -> list[list[str]]:
                 f"{cx.get('gflops', float('nan')):.2f}",
                 cell([r["test"]["map50_95"] for r in runs[name]]),
                 cell([r["int8"]["map50_95"] for r in runs[name]]),
+                cell([r["int8_6out"]["map50_95"] for r in runs[name]]),
                 cell([r["int8"]["map50"] for r in runs[name]]),
                 f"{statistics.median(lat):.1f} "
                 f"({min(lat):.1f} to {max(lat):.1f})",
@@ -623,8 +810,9 @@ TABLE_HEAD = [
     "Params (M)",
     "GFLOPs",
     "AP50-95 FP32",
-    "AP50-95 INT8",
-    "AP50 INT8",
+    "AP50-95 INT8 NPU-decode",
+    "AP50-95 INT8 CPU-decode",
+    "AP50 INT8 NPU-decode",
     "NPU latency (ms)",
     "CPU post (ms)",
     "CPU ops in graph",
@@ -635,9 +823,11 @@ def tables(runs: dict) -> str:
     """Return the markdown tables."""
     rows = table_rows(runs)
     lines = [
-        "# Tables of the 8-model bench",
+        "# Tables of the 9-model bench",
         "",
-        "Table T. FP32 and INT8 accuracy, cost and latency of the 8 models.",
+        "Table T. FP32 and INT8 accuracy, cost and latency of the 9 "
+        "models. NPU-decode and CPU-decode are defined in the caption of "
+        "Figure 7.",
         "",
         "| " + " | ".join(TABLE_HEAD) + " |",
         "|" + "---|" * len(TABLE_HEAD),
@@ -645,7 +835,7 @@ def tables(runs: dict) -> str:
     lines += ["| " + " | ".join(r) + " |" for r in rows]
     for title, key in (
         ("AP50-95 per class, FP32 (test)", "test"),
-        ("AP50-95 per class, INT8 (test)", "int8"),
+        ("AP50-95 per class, INT8 NPU-decode (test)", "int8"),
     ):
         lines += [
             "",
@@ -664,6 +854,29 @@ def tables(runs: dict) -> str:
                         [r[key]["per_class"][c]["ap50_95"] for r in runs[name]]
                     )
                     for c in CLASSES
+                )
+                + " |"
+            )
+    lines += [
+        "",
+        "Table P. Time per image of the chain around the model (ms, Tier 2, "
+        "p50 of each run, mean over seeds). Decode is 0 in NPU-decode "
+        "because it is inside the NPU graph:",
+        "",
+        "| Model | Form | Preprocess | NPU | CPU decode | NMS and scale "
+        "back | End to end |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for name, label, *_ in MODELS:
+        if name not in runs:
+            continue
+        for form in ("NPU-decode", "CPU-decode"):
+            st = stages_of(runs, name, form)
+            lines.append(
+                f"| {label} | {form} | "
+                + " | ".join(
+                    f"{st[k]:.2f}"
+                    for k in ("pre", "npu", "decode", "nms", "e2e")
                 )
                 + " |"
             )
@@ -688,7 +901,7 @@ def tables(runs: dict) -> str:
 
 def latex_table(runs: dict) -> str:
     """Return table T as a booktabs LaTeX table."""
-    cols = [0, 2, 3, 4, 5, 7, 8]
+    cols = [0, 2, 3, 4, 5, 6, 8, 9]
     head = [TABLE_HEAD[i] for i in cols]
     body = [
         " & ".join(r[i].replace("+/-", "$\\pm$") for i in cols) + " \\\\"
@@ -698,7 +911,7 @@ def latex_table(runs: dict) -> str:
         [
             "\\begin{table}[t]",
             "\\centering",
-            "\\caption{Accuracy, cost and latency of the eight detectors.}",
+            "\\caption{Accuracy, cost and latency of the nine detectors.}",
             "\\label{tab:bench}",
             "\\begin{tabular}{l" + "r" * (len(cols) - 1) + "}",
             "\\toprule",
@@ -719,58 +932,101 @@ def captions(runs: dict) -> str:
     note = (
         "Models are trained from random weights on ppe_6class (2800 train "
         "images) at 640x640 for 200 epochs with the Ultralytics defaults "
-        f"(AdamW), seeds per model: {seeds}."
+        f"(AdamW), seeds per model: {seeds}. ANC1 is a custom "
+        "NPU-oriented architecture, not an Ultralytics model; it is wider "
+        "than the nano models (64 to 384 channels), so it has more "
+        "parameters and GFLOPs, but most of its layer time is split over "
+        "the NPU cores."
     )
     bars = (
         "A bar is the mean over seeds, starts at zero and carries its "
         "value; the standard deviations are in Table T."
     )
     int8 = (
-        "INT8 is one stock Ultralytics RKNN w8a8 recipe with 300 "
-        "calibration images, run on the board NPU, with NMS and metrics "
-        "on the PC."
+        "INT8 is RKNN w8a8 with 300 calibration images, run on the board "
+        "NPU, with NMS and metrics on the PC, in two forms that differ in "
+        "where the last step of the detection head (decode of the raw "
+        "outputs into boxes) runs. NPU-decode is the stock Ultralytics "
+        "export, with one output tensor and the decode inside the NPU "
+        "graph, so it is quantized to INT8. CPU-decode keeps six raw "
+        "output tensors (three for boxes, three for classes) and does the "
+        "decode on the CPU; it is the form used for deployment. Figure 9 "
+        "shows both forms."
     )
     lat = (
         "NPU latency is the eval_perf graph time (RK3588, core mask "
         "0+1+2, frequencies locked, decode inside the graph, no "
         "preprocessing and no NMS): median of 5 calls per session, "
-        "3 sessions per run, bar at the median of all runs of the model."
+        "3 sessions per run, median of all runs of the model."
     )
     post = (
         "CPU post-processing is the median time per test image of the "
-        "deployed postprocess (confidence 0.25, IoU 0.7) on the board CPU."
+        "NMS (confidence 0.25, IoU 0.7) and the scaling of the boxes back "
+        "to the source image on the board CPU (NPU-decode form)."
     )
     return "\n".join(
         [
-            "# Captions of the 8-model bench (numbers of report/)",
+            "# Captions of the 9-model bench (numbers of report/)",
             "",
-            "**Figure 1.** Validation mAP50-95 against epoch (valid "
+            "**Figure 5.** Validation mAP50-95 against epoch (valid "
             "split, 350 images). A line is the mean over seeds. (a) Epochs "
             "1 to 200, vertical axis from 0.45. (b) Epochs 150 to 200, "
-            "vertical range 0.650 to 0.670. The drop after epoch 190 is "
+            "vertical range 0.650 to 0.680. The drop after epoch 190 is "
             "where the Ultralytics setting close_mosaic (10) turns mosaic "
             f"augmentation off for the last 10 epochs. {note}",
             "",
-            "**Figure 2.** Fused model at 640x640 and its accuracy on the "
-            "test split (350 images, protocol v2): (a) parameters, in "
-            "millions; (b) GFLOPs; (c) AP50-95, FP32 (PyTorch, PC) next to "
-            f"INT8 (board NPU). {int8} (d) FP32 AP50-95 of each "
-            f"class. {bars} {note}",
+            "**Figure 6.** Fused model at 640x640: (a) parameters, in "
+            f"millions; (b) GFLOPs. {bars} {note}",
             "",
-            f"**Figure 3.** (a) {lat} The hatched segment is the CPU "
-            f"post-processing added on top. {post} (b) Share of the layer "
-            "time of the INT8 model by placement of the operator "
-            "(eval_perf per-layer table, perf_debug session, mean over "
-            "seeds): NPU with the work split over several cores, NPU on one "
-            "core, NPU operator with no workload entry, and CPU. The shares "
-            "are of the summed layer times of the debug session, which "
-            f"differs from the latency in (a). {bars} {note}",
+            "**Figure 7.** AP50-95 on the test split (350 images, protocol "
+            "v2): FP32 (PyTorch, PC) next to the two INT8 forms (board "
+            f"NPU). {int8} {bars}",
+            "",
+            "**Figure 8.** FP32 (PyTorch, PC) AP50-95 of each class on the "
+            "test split (350 images, protocol v2), mean over seeds; a darker "
+            f"cell is a higher AP. {note}",
+            "",
+            "**Figure 9.** Time per image of the chain around the model "
+            "on the board (RKNNLite, core mask 0+1+2, frequencies locked, "
+            "350 test images, Tier 2): the median of each run, mean over "
+            "seeds, stacked in run order. Preprocess is the letterbox "
+            "step of the bench on the CPU, outside the deployed pipeline. "
+            "NPU is the duration of the inference call, which includes "
+            "the runtime, so it differs from the eval_perf graph time of "
+            "Table T. (a) NPU-decode form: the decode is inside the NPU "
+            "graph, the CPU does the confidence filter, NMS and scaling "
+            "of the boxes back to the source image. (b) CPU-decode form: "
+            "the CPU first decodes the six raw tensors into boxes (the "
+            "decode of the Python reference, not of the C++ deployment), "
+            "then does the same NMS and scaling. The number at the end of "
+            "a bar is the end-to-end median. {note}",
+            "",
+            "**Figure 10.** Share of the layer time of the INT8 "
+            "NPU-decode model by placement of the operator (eval_perf "
+            "per-layer table, perf_debug session, mean over seeds): NPU "
+            "with the work split over several cores, NPU on one core, NPU "
+            "operator with no workload entry, and CPU. The shares are of "
+            "the summed layer times of the debug session. "
+            f"{bars} {note}",
+            "",
+            "**Figure 11.** Test AP50-95 of the INT8 CPU-decode form (board "
+            "NPU, protocol v2) against the end-to-end time per image of the "
+            "same form (Figure 9 (b): preprocess, NPU, CPU decode, NMS and "
+            "scaling, median of each run, 350 test images). A point is the "
+            "mean over seeds. (a) All models; the dashed box is the range of "
+            "(b), whose five models are labelled there. (b) Zoom on the "
+            "five models between 20 and 27 ms. A hollow marker only "
+            "separates models of similar colour. The preprocess of the "
+            "bench is not a property "
+            "of the model (its median is about 1.3 or 2.5 ms between "
+            "processes), so a difference of about 1 ms in the horizontal "
+            f"axis is not significant. {note}",
             "",
             "**Table T.** Parameters and GFLOPs (fused model, 640x640); "
             "FP32 AP50-95 (PyTorch) and INT8 AP50-95 and AP50 (board NPU) "
             "on the test split, mean +/- standard deviation over seeds; "
-            "NPU latency as in Figure 3(a), median with the range of all runs "
-            f"and sessions; CPU post-processing as in Figure 3(a). {note}",
+            f"NPU latency: {lat} CPU post: {post} The time of every stage "
+            f"is in Table P. {note}",
             "",
         ]
     )
@@ -789,15 +1045,6 @@ def main() -> int:
     out = args.out
     report = out / "report"
     report.mkdir(parents=True, exist_ok=True)
-    latency = Panel(
-        "NPU + CPU post-processing (ms)",
-        "NPU latency and CPU post-processing",
-        ".1f",
-        GREEN,
-        latency_xy,
-        stack=post_of,
-        legend=("NPU", "CPU post"),
-    )
     gflops = Panel(
         "GFLOPs (640x640)",
         "GFLOPs at 640x640",
@@ -813,20 +1060,53 @@ def main() -> int:
         [
             (params, "Parameters"),
             (gflops, "GFLOPs at 640x640"),
-            (fp32_int8_panel, "FP32 against INT8 AP50-95"),
-            (per_class_panel, "FP32 AP50-95 per class"),
         ],
-        report / "02_cost_accuracy.png",
+        report / "06_cost_accuracy.png",
+    )
+    grid_figure(
+        runs,
+        [(fp32_int8_panel, "FP32 against INT8 AP50-95")],
+        report / "07_fp32_vs_int8_ap.png",
+        ncols=1,
+        tagged=False,
+        col_width=7.0,
+    )
+    grid_figure(
+        runs,
+        [(per_class_panel, "FP32 AP50-95 per class")],
+        report / "08_ap_per_class.png",
+        ncols=1,
+        tagged=False,
+        col_width=5.5,
     )
     grid_figure(
         runs,
         [
-            (latency, "NPU latency and CPU post-processing"),
-            (placement_panel, "Layer time by operator placement"),
+            (pipeline_panel("NPU-decode"), "NPU-decode"),
+            (pipeline_panel("CPU-decode"), "CPU-decode"),
         ],
-        report / "03_npu_latency.png",
+        report / "09_model_pipeline_latency.png",
+        col_width=5.5,
     )
-    convergence_figure(runs, report / "01_convergence.png")
+    grid_figure(
+        runs,
+        [(placement_panel, "Layer time by operator placement")],
+        report / "10_op_placement.png",
+        ncols=1,
+        tagged=False,
+        col_width=5.5,
+    )
+    grid_figure(
+        runs,
+        [
+            (accuracy_latency_panel(False), "All models"),
+            (accuracy_latency_panel(True), "Zoom on 20 to 27 ms"),
+        ],
+        report / "11_ap_vs_latency.png",
+        col_width=5.5,
+        w_pad=4.0,
+    )
+    convergence_figure(runs, report / "05_convergence.png")
     out = report
     (out / "tables.md").write_text(tables(runs), encoding="utf-8")
     (out / "table_T.tex").write_text(latex_table(runs), encoding="utf-8")
