@@ -20,7 +20,7 @@ The model itself is `ai/models/anc1_slim_scratch/`.
 | `colab/colab_utils.py` | Drive sync and restore, checkpoint state, checks, manifests, figures, COCO and 576x768 evaluation |
 | `colab/train_stage1_coco.py` | Stage 1, resumable every epoch |
 | `colab/train_stage2_ppe.py` | Stage 2, phases 2a and 2b per seed, winner picked on `valid` only |
-| `colab/ANC1_Slim_Colab_Pro_Standard_YOLO.ipynb` | Colab notebook that unzips the code and runs the stages |
+| `colab/ANC1_Slim_Colab_Pro_Standard_YOLO.ipynb` | Colab notebook that unzips the code and runs the stages: the copy that ran (see Provenance), outputs removed |
 | `colab/pack_ppe_for_drive.sh` | Builds `upload_to_drive/` (code zip, notebook, dataset tars, `SHA256SUMS.txt`) |
 | `colab/yamls/` | 80-class and 6-class yaml; the 6-class one is byte-identical to `ai/models/anc1_slim_scratch/anc1_slim_scratch.yaml` |
 
@@ -45,8 +45,8 @@ cells are run again.
 ## Provenance
 
 The code here is the code that ran, plus the lint fixes and path
-changes listed below. Each `.py` file, and each notebook code cell,
-was compared with its original as an AST (docstrings, annotations and
+changes listed below. Each `.py` file, and each notebook code cell
+(against the notebook that ran, see below), was compared with its original as an AST (docstrings, annotations and
 `strict=False` ignored); the only differences are these:
 
 | Change | Where |
@@ -59,8 +59,7 @@ was compared with its original as an AST (docstrings, annotations and
 | Dict check moved after the `try` (it cannot raise) | `colab_utils._try_load_ckpt` |
 | `.items()` loop in place of `cols[k]` | `colab_utils._load_results_csv` |
 | `lines.extend(...)` in place of an `append` loop | `train_stage2_ppe._aggregate_3seed_valid` |
-| `enumerate(proc.stdout, 1)` in place of a manual counter | notebook cell 5 |
-| `import ultralytics` moved to the top of the cell | notebook cell 7 |
+| `import ultralytics` moved to the top of cell 7; unused `import os` removed from cells 3, 5 and 7 | notebook |
 | Paths from `ai.paths`, yaml from `ai/models/anc1_slim_scratch/` | `scratch/` |
 | Paths fixed for this folder, `eval_colab_rknn_local.py` no longer packed (local RKNN export belongs to the standard pipeline) | `pack_ppe_for_drive.sh` (not AST-compared, shell) |
 
@@ -72,8 +71,28 @@ was compared with its original as an AST (docstrings, annotations and
 - `BLE001`: `_try_load_ckpt` catches any error of a torn checkpoint.
 - `E402`: `from colab_utils import` after the `sys.path` insert (from
   the originals); `import ultralytics` after `pip install` in cell 5.
-- `F811`: `import os` / `import sys` repeated in cells 5, 7 and 17, so
-  each cell runs on its own after a reconnect.
+- `F811`: `import sys` repeated in cell 17, so the cell runs on its own
+  after a reconnect.
+
+### Notebook
+
+The notebook here is the one that ran on Colab, downloaded from
+`MyDrive/rk3588_anc1_coco300/uploads/` on 2026-12-12 (sha256
+`36d39bdab103ff0b1a1de0239ad147a9446ae68fa8bf7d24ce5e55a6de17376e`,
+with outputs). It was edited on Colab after packing; three code cells
+differ from the packed notebook (`5cd572ee...`, table below):
+
+| Cell | Edit made on Colab |
+|---|---|
+| 3 | Unmount, then `drive.mount(..., force_remount=True)` |
+| 5 | `run_with_drive_log` writes the log on local disk and copies it over the Drive log every 60 s, so the Drive log holds only the last session |
+| 13 | Writes `.COMPLETE` for a stage 2 run whose `results.csv` has all epochs but no flag (session cut before the flag) |
+
+Outputs and per-cell Colab metadata (user id, timings) are removed;
+the notebook metadata keeps the GPU type (L4, high memory). The cell
+outputs are kept on disk with the runs, in `logs/notebook_outputs.txt`.
+
+### Originals
 
 | Original (meta repo `tmp/01_research/`) | sha256 |
 |---|---|
