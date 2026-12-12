@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 from PIL import Image
-
 from scripts.data import prepare_ppe6 as prep
 
 
@@ -121,8 +120,10 @@ def test_add_keeps_old_rows_and_names_continue(imported):
     assert sorted(set(after) - set(before)) == [
         f"ne_0000{i}.jpg" for i in range(1, 5)
     ]
-    assert all((imported / "raw" / "labels" / f"ne_0000{i}.txt").is_file()
-               for i in range(1, 5))
+    assert all(
+        (imported / "raw" / "labels" / f"ne_0000{i}.txt").is_file()
+        for i in range(1, 5)
+    )
     prep.add_batch(imported, _batch(imported, [200], name="b2"), "ne")
     assert "ne_00005.jpg" in prep.read_manifest(imported)
 
@@ -140,12 +141,14 @@ def test_add_keeps_cluster_in_one_split():
         Path(f"IMG_{s * 100 + k}.JPG") for s in range(40) for k in (0, 2, 4)
     ]
     clusters = prep.clusters_of(paths)
-    assert len(clusters) == 40 and all(len(c) == 3 for c in clusters)
+    assert len(clusters) == 40
+    assert all(len(c) == 3 for c in clusters)
     out = prep.assign_splits(clusters)
     for c in clusters:
         assert len({out[p] for p in c}) == 1
     counts = {s: list(out.values()).count(s) for s in prep.SPLITS}
-    assert counts["valid"] > 0 and counts["test"] > 0
+    assert counts["valid"] > 0
+    assert counts["test"] > 0
     assert out == prep.assign_splits(prep.clusters_of(paths))
 
 
@@ -172,8 +175,10 @@ def test_add_rejects_bad_label_and_classes(imported):
     (batch / "labels" / "IMG_1.txt").write_text("5 0.5 0.5 0.2 0.2\n")
     with pytest.raises(ValueError, match="bad row"):
         prep.add_batch(imported, batch, "ne")
-    with pytest.raises(ValueError, match="classes.txt"):
-        prep.add_batch(imported, _batch(imported, [2], "a\nc\n", "other"), "ne")
+    with pytest.raises(ValueError, match=r"classes\.txt"):
+        prep.add_batch(
+            imported, _batch(imported, [2], "a\nc\n", "other"), "ne"
+        )
 
 
 def test_clusters_split_by_source_prefix():

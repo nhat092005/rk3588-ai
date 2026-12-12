@@ -1,26 +1,30 @@
 """Build the split folders of ppe_6class from raw/.
 
-raw/images and raw/labels hold every file once. raw/manifest.csv (name,
-split, sha256 of the image) is the frozen split record. train/, valid/ and
-test/ hold relative symlinks into raw/ and are rebuilt by `build`. Both are
-git-ignored; only DATA_CARD.md is tracked.
+raw/images and raw/labels hold every file once. raw/manifest.csv
+(name, split, sha256 of the image) is the frozen split record.
+train/, valid/ and test/ hold relative symlinks into raw/ and are
+rebuilt by `build`. Both are git-ignored; only DATA_CARD.md is
+tracked.
 
 Commands, run from the rk3588-ai root:
     ../.venv/bin/python -m scripts.data.prepare_ppe6 import
-        one time: move the real files of the old layout (train/ valid/
-        test/) into raw/ and write the manifest, after checking every
-        SHA-256 against DATASET_EXPORT_REPORT.json, then build and verify
+        one time: move the real files of the old layout (train/
+        valid/ test/) into raw/ and write the manifest, after
+        checking every SHA-256 against DATASET_EXPORT_REPORT.json,
+        then build and verify
     ../.venv/bin/python -m scripts.data.prepare_ppe6 build
         rebuild the symlinks of train/ valid/ test/ from the manifest
     ../.venv/bin/python -m scripts.data.prepare_ppe6 verify
         check raw/ against the report and the manifest
-    ../.venv/bin/python -m scripts.data.prepare_ppe6 add <dir> <prefix> [--dry-run]
-        add a batch (<dir>/images, <dir>/labels, <dir>/classes.txt) to raw/
-        as <prefix>_00001.jpg, ... Old rows of the manifest never change.
-        The batch is split so the whole set ends 8/1/1, by cluster of nearby
-        numbers in the file names of one source (same scene stays in one
-        split), seed 42. It stops on an exact
-        or near duplicate (dHash) of any image in raw/ or in the batch.
+    ../.venv/bin/python -m scripts.data.prepare_ppe6 add <dir> <prefix>
+            [--dry-run]
+        add a batch (<dir>/images, <dir>/labels, <dir>/classes.txt)
+        to raw/ as <prefix>_00001.jpg, ... Old rows of the manifest
+        never change. The batch is split so the whole set ends 8/1/1,
+        by cluster of nearby numbers in the file names of one source
+        (same scene stays in one split), seed 42. It stops on an
+        exact or near duplicate (dHash) of any image in raw/ or in
+        the batch.
 """
 
 import csv
@@ -76,7 +80,7 @@ def check_old_layout(root: Path, entries: list[dict]) -> None:
 
 
 def import_layout(root: Path) -> None:
-    """Move the real files of train/ valid/ test/ into raw/ (one time)."""
+    """Move the real files of train/ valid/ test/ to raw/ (one time)."""
     raw = root / "raw"
     if raw.exists():
         raise FileExistsError(f"{raw} exists: already imported")
@@ -92,8 +96,11 @@ def import_layout(root: Path) -> None:
         writer.writerow(["name", "split", "sha256"])
         for e in entries:
             writer.writerow(
-                [Path(e["image"]).name, e["image"].split("/")[0],
-                 e["image_sha256"]]
+                [
+                    Path(e["image"]).name,
+                    e["image"].split("/")[0],
+                    e["image_sha256"],
+                ]
             )
     for e in entries:
         for key, sub in (("image", "images"), ("label", "labels")):
@@ -149,7 +156,7 @@ def scene_key(path: Path) -> tuple[str, int]:
 
 
 def clusters_of(images: list[Path]) -> list[list[Path]]:
-    """Group images of one source whose numbers are within CLUSTER_GAP."""
+    """Group images of one source with numbers within CLUSTER_GAP."""
     ordered = sorted(images, key=lambda p: (*scene_key(p), p.name))
     clusters = [[ordered[0]]]
     for p in ordered[1:]:
@@ -199,10 +206,8 @@ def read_label_rows(path: Path, n_classes: int) -> list[list[str]]:
     return rows
 
 
-def add_batch(
-    root: Path, batch: Path, prefix: str, dry_run: bool = False
-) -> list[tuple[Path, str, str]]:
-    """Add a batch to raw/; return (source image, new name, split) rows."""
+def batch_images(root: Path, batch: Path) -> list[Path]:
+    """Return the batch images after checking classes and labels."""
     classes = (root / "classes.txt").read_text().split()
     if (batch / "classes.txt").read_text().split() != classes:
         raise ValueError("batch classes.txt differs from the dataset")
@@ -211,8 +216,13 @@ def add_batch(
         read_label_rows(batch / "labels" / f"{p.stem}.txt", len(classes))
     if len(images) != len(list((batch / "labels").iterdir())):
         raise ValueError("images and labels differ in count")
+    return images
 
-    manifest = read_manifest(root)
+
+def check_no_duplicates(
+    root: Path, images: list[Path], manifest: dict[str, str]
+) -> None:
+    """Stop on an exact or near (dHash) duplicate in raw/ or batch."""
     with (root / "raw" / "manifest.csv").open(newline="") as f:
         old_sha = {row["sha256"]: row["name"] for row in csv.DictReader(f)}
     for p in images:
@@ -227,26 +237,11 @@ def add_batch(
             ):
                 raise ValueError(f"{p.name}: near duplicate of {other}")
 
-    used = [
-        int(m.group(1))
-        for n in manifest
-        if (m := re.fullmatch(rf"{re.escape(prefix)}_(\d+)\..+", n))
-    ]
-    first = max(used, default=0) + 1
-    existing = dict.fromkeys(SPLITS, 0)
-    for split in manifest.values():
-        existing[split] += 1
-    splits = assign_splits(clusters_of(images), existing)
-    plan = []
-    ordered = sorted(images, key=lambda q: (*scene_key(q), q.name))
-    for i, p in enumerate(ordered):
-        name = f"{prefix}_{first + i:05d}{p.suffix.lower()}"
-        if name in manifest:
-            raise FileExistsError(name)
-        plan.append((p, name, splits[p]))
-    if dry_run:
-        return plan
 
+def write_batch(
+    root: Path, batch: Path, plan: list[tuple[Path, str, str]]
+) -> None:
+    """Copy the planned files into raw/, append them to the manifest."""
     copied = []
     try:
         for p, name, _ in plan:
@@ -279,6 +274,35 @@ def add_batch(
         writer.writeheader()
         writer.writerows(rows)
     tmp.replace(path)
+
+
+def add_batch(
+    root: Path, batch: Path, prefix: str, dry_run: bool = False
+) -> list[tuple[Path, str, str]]:
+    """Add a batch to raw/; return (source image, name, split) rows."""
+    images = batch_images(root, batch)
+    manifest = read_manifest(root)
+    check_no_duplicates(root, images, manifest)
+    used = [
+        int(m.group(1))
+        for n in manifest
+        if (m := re.fullmatch(rf"{re.escape(prefix)}_(\d+)\..+", n))
+    ]
+    first = max(used, default=0) + 1
+    existing = dict.fromkeys(SPLITS, 0)
+    for split in manifest.values():
+        existing[split] += 1
+    splits = assign_splits(clusters_of(images), existing)
+    plan = []
+    ordered = sorted(images, key=lambda q: (*scene_key(q), q.name))
+    for i, p in enumerate(ordered):
+        name = f"{prefix}_{first + i:05d}{p.suffix.lower()}"
+        if name in manifest:
+            raise FileExistsError(name)
+        plan.append((p, name, splits[p]))
+    if dry_run:
+        return plan
+    write_batch(root, batch, plan)
     return plan
 
 
