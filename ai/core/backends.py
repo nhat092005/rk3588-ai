@@ -1,6 +1,6 @@
 """Inference backends for ai.core.evaluator.
 
-Each backend takes a uint8 RGB NCHW batch (1, 3, imgsz, imgsz), already
+Each backend takes a uint8 RGB NCHW batch (1, 3, H, W), already
 letterboxed by the evaluator, and returns raw predictions
 (1, 4 + nc, anchors) with xywh boxes in input pixels. NMS and metrics
 stay in the evaluator. The evaluator also passes im_file, used by

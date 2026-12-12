@@ -20,11 +20,12 @@ import torch
 from torch.utils.data import DataLoader
 from ultralytics.cfg import get_cfg
 from ultralytics.data import build_dataloader, build_yolo_dataset
+from ultralytics.data.augment import LetterBox
 from ultralytics.utils import DEFAULT_CFG, nms
 from ultralytics.utils.metrics import DetMetrics, box_iou
 from ultralytics.utils.ops import xywh2xyxy
 
-from rk3588_common.model_io import EVAL_CONF, IMGSZ, PROTOCOL_VERSION
+from rk3588_common.model_io import EVAL_CONF, IMGSZ, PROTOCOL_VERSION, input_hw
 
 from .dataset import load_dataset_yaml
 from .provenance import code_repos
@@ -58,9 +59,15 @@ Backend = Callable[..., torch.Tensor]  # backend(img, im_file=...)
 
 
 def build_eval_loader(
-    eval_set: str, imgsz: int = IMGSZ
+    eval_set: str, imgsz: int | tuple[int, int] = IMGSZ
 ) -> tuple[DataLoader, dict[int, str]]:
-    """Build deterministic Ultralytics val dataloader for eval_set."""
+    """Build deterministic Ultralytics val dataloader for eval_set.
+
+    imgsz is an int (square) or (H, W). For (H, W) the dataset loads
+    the long side at max(H, W) and the val LetterBox fits it into
+    (H, W), the same steps as rk3588_common.model_io.preprocess.
+    """
+    th, tw = input_hw(imgsz)
     dataset_name, split = EVAL_SETS[eval_set]
     data = load_dataset_yaml(dataset_name)
     if split not in data:
@@ -71,9 +78,13 @@ def build_eval_loader(
 
     cfg = get_cfg(
         DEFAULT_CFG,
-        {"imgsz": imgsz, "rect": False, "task": "detect", "mode": "val"},
+        {"imgsz": max(th, tw), "rect": False, "task": "detect", "mode": "val"},
     )
     dataset = build_yolo_dataset(cfg, img_path, 1, data, mode="val", stride=32)
+    if th != tw:  # transforms = [LetterBox, Format]: keep Format
+        dataset.transforms.transforms[0] = LetterBox(
+            new_shape=(th, tw), scaleup=False
+        )
     loader = build_dataloader(dataset, batch=1, workers=4, shuffle=False)
     return loader, data["names"]
 
@@ -118,9 +129,13 @@ def evaluate(
     backend: Backend,
     eval_set: str,
     limit: int | None = None,
-    imgsz: int = IMGSZ,
+    imgsz: int | tuple[int, int] = IMGSZ,
 ) -> dict:
-    """Run protocol v2 at imgsz on eval_set; return a JSON dict."""
+    """Run protocol v2 at imgsz on eval_set; return a JSON dict.
+
+    imgsz is an int (square) or (H, W).
+    """
+    th, tw = input_hw(imgsz)
     loader, names = build_eval_loader(eval_set, imgsz)
     metrics = DetMetrics(names=names)
     im_files, label_files = [], []
@@ -184,10 +199,10 @@ def evaluate(
         "protocol_version": PROTOCOL_VERSION,
         "protocol": {
             "input": (
-                f"LetterBox {imgsz}x{imgsz}, rect=False, "
+                f"LetterBox {th}x{tw}, rect=False, "
                 "scaleup=False, center, pad 114"
             ),
-            "imgsz": imgsz,
+            "imgsz": imgsz if isinstance(imgsz, int) else [th, tw],
             "conf": EVAL_CONF,
             "iou": EVAL_IOU,
             "max_det": EVAL_MAX_DET,

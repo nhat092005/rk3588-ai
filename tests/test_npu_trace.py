@@ -1,7 +1,7 @@
-"""Tests for ai.npu.latency against the legacy-final scripts.
+"""Tests for ai.npu.latency against frozen trace fixtures.
 
-The fixtures are a slice of trace_c012.log with the outputs of the
-legacy summarize.py and diff_cores.py on it (make_trace_fixtures.py).
+The fixtures are a slice of a 3-core trace log with the expected
+outputs of summarize and diff_cores on it (fixtures/README.md).
 """
 
 import pytest
@@ -14,13 +14,13 @@ def _expected(path):
     return path.read_text().splitlines()
 
 
-def test_summarize_matches_legacy():
+def test_summarize_matches_fixture():
     got = summarize.summary_lines(trace_cases.TRACE_LOG)
     got[0] = "<log>"
     assert got == _expected(trace_cases.TRACE_SUMMARY)
 
 
-def test_diff_cores_matches_legacy():
+def test_diff_cores_matches_fixture():
     got = diff_cores.diff_lines(trace_cases.TRACE_LOG)
     assert got == _expected(trace_cases.TRACE_DIFF)
 

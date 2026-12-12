@@ -1,5 +1,5 @@
 # rk3588-ai targets. Run inside the rk3588 meta-repo, from this directory or with `make -C ai <target>`.
-# Board settings (BOARD, BOARD_DIR, DEVICE) come from the meta-repo board.mk. Ported from legacy-final:Makefile.
+# Board settings (BOARD, BOARD_DIR, DEVICE) come from the meta-repo board.mk.
 .PHONY: help test train evaluate golden-test golden-update crosscheck export-npu complexity tables bench-gpu \
 	benchmark-npu build-npu-trace sync-board board-check bench-board bench-board-cpu bench-board-throughput \
 	leaderboard

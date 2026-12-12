@@ -1,4 +1,4 @@
-"""Tests for ai.core against legacy-final fixtures.
+"""Tests for ai.core against frozen fixtures.
 
 Full evaluation (evaluate() on ppe6_test) is covered by the golden test
 (make golden-test).
@@ -56,7 +56,7 @@ def test_rknn_dump_backend_rejects_other_input(tmp_path):
 
 
 def test_protocol_constants():
-    # The legacy fixture holds protocol v1. v2 makes the input size a
+    # The fixture holds protocol v1. v2 makes the input size a
     # parameter, every other constant is unchanged.
     got = [
         evaluator.IMGSZ,
@@ -76,15 +76,36 @@ def test_protocol_constants():
 
 
 def test_eval_sets():
-    assert evaluator.EVAL_SETS == {
-        "ppe6_test": ("ppe_6class", "test")
-    }
-    assert evaluator.EVAL_SETS_BY_DATASET == {
-        "ppe_6class": ["ppe6_test"]
-    }
+    assert evaluator.EVAL_SETS == {"ppe6_test": ("ppe_6class", "test")}
+    assert evaluator.EVAL_SETS_BY_DATASET == {"ppe_6class": ["ppe6_test"]}
 
 
 def test_code_repos():
     repos = provenance.code_repos()
     assert set(repos) == {"ai", "common"}
     assert all(set(state) == {"commit", "dirty"} for state in repos.values())
+
+
+def test_rect_eval_loader_matches_preprocess(tmp_path, monkeypatch):
+    """At (H, W) the eval loader feeds the same pixels as preprocess."""
+    import cv2
+
+    hw = (576, 768)
+    srcs = cases.write_calib_images(tmp_path / "images")
+    (tmp_path / "labels").mkdir()
+    for src in srcs:
+        (tmp_path / "labels" / f"{src.stem}.txt").write_text(
+            "0 0.5 0.5 0.2 0.2\n"
+        )
+    monkeypatch.setitem(evaluator.EVAL_SETS, "tmp_set", ("tmp", "val"))
+    monkeypatch.setattr(
+        evaluator,
+        "load_dataset_yaml",
+        lambda _name: {"path": str(tmp_path), "val": "images", "names": ["a"]},
+    )
+    loader, _ = evaluator.build_eval_loader("tmp_set", hw)
+    for batch in loader:
+        img = batch["img"].numpy()
+        assert img.shape == (1, 3, *hw)
+        want = model_io.preprocess(cv2.imread(batch["im_file"][0]), hw)[0]
+        np.testing.assert_array_equal(img[0].transpose(1, 2, 0), want[0])

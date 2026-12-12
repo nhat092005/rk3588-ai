@@ -3,7 +3,7 @@ name = "rk3588-ai"
 version = "0.0.0"
 description = "PC side of RK3588 PPE detection: datasets, training, export, evaluation, NPU measurement"
 requires-python = ">=3.12,<3.13"
-# Versions from legacy-final:pyproject.toml and uv.lock. av (demo only) comes back with scripts/demo.
+# av (demo only) comes back with scripts/demo.
 # lap is the solver of Ultralytics ByteTrack: the C++ tracker in deploy/ is tested against it.
 dependencies = [
     "rk3588-common",
@@ -18,7 +18,7 @@ dependencies = [
     "onnxslim==0.1.96",  # graph slimming before .rknn; version of every existing export
 ]
 
-# Not installed: commands run from this directory (`python -m ai.<module>`), as in legacy.
+# Not installed: commands run from this directory (`python -m ai.<module>`).
 [tool.uv]
 package = false
 

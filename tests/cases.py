@@ -8,7 +8,7 @@ import yaml
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 CORE_EXPECTED = FIXTURES / "core_expected.npz"
 RKNN_EXPECTED = FIXTURES / "rknn_expected.json"
-# Real inputs copied from legacy-final by make_fixtures.py: an
+# Real inputs, frozen (origin: fixtures/README.md): an
 # eval_perf(perf_debug=True) output of the baseline INT8 model on
 # CORE_0, and the tensor dtypes of the step-1 quantization cfg of the
 # SiLU baseline (hybrid recipes).

@@ -1,0 +1,43 @@
+# ANC1_Slim: Evidence-pruned ANC1 (E1 noRichRF + E2 ConvStem + E3 P5=256, keeping essential 0-Split ASPP; 30 modules)
+nc: 6
+activation: torch.nn.LeakyReLU(0.1)
+reg_max: 1
+end2end: False
+
+backbone:
+  - [-1, 1, Conv, [32, 3, 2]] # 0-P1/2
+  - [-1, 1, Conv, [64, 3, 2]] # 1-P2/4
+  - [-1, 1, C3, [64, True]] # 2
+  - [-1, 1, Conv, [128, 3, 2]] # 3-P3/8
+  - [-1, 2, C3, [128, True]] # 4 (P3)
+  - [-1, 1, Conv, [256, 3, 2]] # 5-P4/16
+  - [-1, 2, C3, [256, True]] # 6 (P4)
+  - [-1, 1, Conv, [256, 3, 2]] # 7-P5/32
+  - [-1, 1, C3, [256, True]] # 8
+  - [-1, 1, Conv, [64, 1, 1]] # 9 (0-Split ASPP bottleneck)
+  - [9, 1, Conv, [64, 3, 1, None, 1, 2]] # 10 (d=2)
+  - [9, 1, Conv, [64, 3, 1, None, 1, 4]] # 11 (d=4)
+  - [9, 1, Conv, [64, 3, 1, None, 1, 6]] # 12 (d=6)
+  - [[9, 10, 11, 12], 1, Concat, [1]] # 13 (256 ch)
+  - [-1, 1, Conv, [256, 1, 1]] # 14 (P5 ASPP 256ch)
+
+head:
+  - [14, 1, Conv, [128, 1, 1]] # 15 (top-down P5->P4)
+  - [-1, 1, nn.Upsample, [None, 2, "nearest"]] # 16
+  - [[-1, 6], 1, Concat, [1]] # 17 (384 ch)
+  - [-1, 1, C3, [128, False]] # 18 (P4_td)
+
+  - [18, 1, Conv, [64, 1, 1]] # 19 (top-down P4->P3)
+  - [-1, 1, nn.Upsample, [None, 2, "nearest"]] # 20
+  - [[4, -1], 1, Concat, [1]] # 21 (192 ch)
+  - [-1, 1, C3, [128, False]] # 22 (P3 out)
+
+  - [-1, 1, Conv, [128, 3, 2]] # 23 (PAN P3->P4)
+  - [[23, 18], 1, Concat, [1]] # 24 (256 ch)
+  - [-1, 1, C3, [256, False]] # 25 (P4 out)
+
+  - [-1, 1, Conv, [256, 3, 2]] # 26 (PAN P4->P5)
+  - [[26, 14], 1, Concat, [1]] # 27 (512 ch)
+  - [-1, 1, C3, [256, False]] # 28 (P5 out)
+
+  - [[22, 25, 28], 1, Detect, [nc]] # 29

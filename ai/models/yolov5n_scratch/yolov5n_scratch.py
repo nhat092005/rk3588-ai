@@ -1,3 +1,3 @@
-"""yolov5n from the Ultralytics architecture yaml, trained from scratch."""
+"""yolov5n from the Ultralytics yaml, trained from scratch."""
 
 WEIGHTS = "yolov5n.yaml"

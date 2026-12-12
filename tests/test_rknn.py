@@ -1,4 +1,4 @@
-"""Tests for ai.core.rknn against legacy-final outputs on real data."""
+"""Tests for ai.core.rknn against frozen outputs on real data."""
 
 import json
 import os
@@ -108,3 +108,17 @@ def test_write_letterboxed_calib(tmp_path):
         for p in srcs
     }
     assert got == EXPECTED["calib_png"]
+
+
+def test_write_letterboxed_calib_rect(tmp_path):
+    """At (H, W) calibration PNGs equal preprocess at that size."""
+    from rk3588_common import model_io
+
+    hw = (576, 768)
+    srcs = cases.write_calib_images(tmp_path / "src")
+    images = calibration.write_letterboxed_calib(srcs, tmp_path / "out", hw)
+    for src in srcs:
+        png = cv2.imread(str(images / f"{src.stem}.png"))
+        want = model_io.preprocess(cv2.imread(str(src)), hw)[0][0]
+        assert png.shape == (*hw, 3)
+        assert (cv2.cvtColor(png, cv2.COLOR_BGR2RGB) == want).all()
