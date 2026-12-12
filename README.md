@@ -1,36 +1,56 @@
 # rk3588-ai
 
-PC side of PPE detection on RK3588: datasets, training, export, evaluation, and the measurement of models on the NPU, including the research harness that runs on the board (`ai/board/`). Rules: meta-repo `STANDARDS.md`.
+PC side of PPE detection on RK3588: datasets, training, export, evaluation, and NPU measurement. Rules: `STANDARDS.md` of the meta-repo.
 
-| Path | Content | Status |
+## Layout
+
+| Path | Content |
+|---|---|
+| `ai/core/` | Dataset, trainer, evaluator (Protocol v2), backends (pt, onnx, rknn) |
+| `ai/core/rknn/` | RKNN export, hybrid INT8, calibration, tier-1 benchmark |
+| `ai/models/` | One folder per model, see [`ai/models/README.md`](ai/models/README.md) |
+| `ai/automation/` | `configs/` (runs), `pipeline/` (train, evaluate, export), `bench/`, `report/` |
+| `ai/board/` | Harness that runs on the board: `bench/`, `probe/` |
+| `ai/npu/latency/` | Readers of the NPU submit trace |
+| `ai/research/` | Research lines, migrated on demand |
+| `ai/paths.py` | Every path of this repo |
+| `data/` | Datasets. Only `DATA_CARD.md` is tracked |
+| `experiments/`, `results/` | Runs, notes, tables |
+| `scripts/` | Data preparation, figures, command log |
+| [`LEGACY.md`](LEGACY.md) | Map of what stayed in the old repo |
+
+## Run
+
+Work inside the meta-repo (it holds `.venv`), from this directory.
+
+```bash
+make help                                           # every target
+../.venv/bin/python -m ai.<module>                  # one module
+```
+
+| Command | Action |
+|---|---|
+| `make train CONFIG=ai/automation/configs/<c>.yaml [SEED=<n>]` | Train, evaluate, add to the leaderboard |
+| `make evaluate RUN=<id> BACKEND=pt\|onnx\|rknn [PREC=fp16\|int8\|int8h5]` | Protocol v2 evaluation |
+| `make export-npu RUN=<id> PREC=fp16\|int8\|int8h5` | Export to RKNN |
+| `make benchmark-npu RUN=<id> PREC=<p>` | Tier 1: `eval_perf` from the PC |
+| `make bench-board RUN=<id> PREC=<p>` | Tier 2: on the board |
+| `make tables DATASET=<ds>` | Report tables |
+| `make test` | Tests |
+
+## Two sets of thresholds
+
+| Use | Constants | Home |
 |---|---|---|
-| `ai/paths.py` | Every path of this repo (`data/`, `experiments/`, `results/`) | Migrated |
-| `ai/core/` | `dataset.py` (data.yaml lookup), `trainer.py` (Ultralytics train), `evaluator.py` (Evaluation Protocol v2, input size imgsz as a parameter), `backends.py` (PyTorch/ONNX, RKNN board dump), `provenance.py` (repo states of ai and common) | Migrated |
-| `ai/core/rknn/` | `baseline.py` (Ultralytics RKNN and ONNX export), `hybrid.py` (hybrid INT8 recipes, h5 standard), `calibration.py` (calibration sampling, letterboxed PNG through `rk3588_common.model_io.preprocess`), `benchmark.py` (tier-1 `eval_perf`/`eval_memory` from the PC) | Migrated |
-| `ai/models/` | One folder per model (`yolov8n_baseline`), see `ai/models/README.md` | Migrated |
-| `ai/automation/configs/` | Run configs (`ppe6_yolov8n_baseline`, `_200ep`) | Migrated |
-| `ai/automation/pipeline/` | `run` (train + protocol v2 eval + leaderboard), `evaluate` (pt, onnx, rknn on the board), `check_evaluator` (golden, crosscheck), `export_npu`, `complexity` | Migrated |
-| `ai/automation/report/`, `ai/automation/bench/` | `tables` (Tables A-M), `bench_gpu`, `benchmark_npu` (tier 1), `board_check` | Migrated |
-| `ai/board/` | Research harness that runs on the board: `bench/` (`bench_npu`, `bench_cpu_onnx`, `bench_throughput`, `WARMUP`), `probe/infer_dump` (NPU outputs for the evaluator), `probe/npu_trace.c` (LD_PRELOAD tracer of the RKNPU submit ioctl, build with `make build-npu-trace`), `probe/trace_run.py` (runs a .rknn under the tracer) | Migrated |
-| `ai/npu/latency/` | `trace_log`, `summarize`, `diff_cores`, `conv_split`: read the log of `npu_trace.c` (task kinds, rows per core, registers that differ between the 3 cores, how each conv is split) | Migrated |
-| `ai/research/`, `ai/npu/` (rest) | Research lines and NPU studies | Migrated on demand, closed ones stay in `legacy-final` |
-| `experiments/`, `results/` | Measurements produced by this repo. The imported 5-class run and its leaderboard were removed on 2026-11-25 with the 5-class data | Migrated |
-| `data/` | Datasets (only `DATA_CARD.md` tracked): `ppe_6class` (6 classes, `data.yaml` in the folder, `raw/` plus split symlinks rebuilt by `scripts/data/prepare_ppe6.py`) | Migrated |
-| `scripts/` | `logtee.py` (command log with repo states) | Migrated |
-| `tests/` | Equivalence tests against legacy fixtures | |
-| `Makefile` | Targets of this repo (`make help`), board settings from the meta-repo `board.mk` | Migrated |
-| `LEGACY.md` | Map of old experiment codes, code, data and runs that stayed in `legacy-final` | |
-
-Model I/O constants (`IMGSZ`, `PROTOCOL_VERSION`), pre/post-processing, telemetry and the provenance schema live in `rk3588-common`. The evaluator's own NMS settings are `EVAL_CONF`, `EVAL_IOU`, `EVAL_MAX_DET` (Ultralytics val settings), a separate contract from the deployment NMS in `rk3588_common.model_io`.
-
-## Running
-
-Work from the `rk3588` meta-repo checkout (it pins `rk3588-common` and holds the `.venv`, `make sync`). Run commands from this directory: `../.venv/bin/python -m ai.<module>`. The project is not installed, so from the meta-repo root `ai` would resolve to this directory instead of the package.
+| Evaluation (Ultralytics val) | `EVAL_CONF`, `EVAL_IOU`, `EVAL_MAX_DET` | `EVAL_CONF` in `rk3588_common.model_io`, the others in `ai/core/evaluator.py` |
+| Deployment (Ultralytics predict) | `CONF`, `IOU`, `MAX_DET` | `rk3588_common.model_io` |
 
 ## Board
 
-`make sync-board` copies `ai/board`, `common` and the deploy scripts (meta-repo `make sync-board-py`) and the test images to `~/<BOARD_DIR>/ai` on the board, where board scripts run as `../.venv/bin/python -m ai.board...`. The board has no git checkout: result files get the PC repo states through `--repo NAME:COMMIT:DIRTY` (`python -m ai.core.provenance board-args`).
+`make sync-board` copies `ai/board`, `common`, the deploy scripts and the test images to `~/rk3588-board/` on the board. Run there from `ai/`: `../.venv/bin/python -m ai.board.<module>`.
+
+The board has no git checkout: scripts take the PC repo state from `python -m ai.core.provenance board-args`.
 
 ## Tests
 
-`../.venv/bin/python -m pytest tests`. `tests/test_core.py` and `tests/test_rknn.py` check `ai.core` against fixtures written once by `tests/make_fixtures.py` with the legacy code at tag `legacy-final` (see its docstring). Real inputs from legacy: an `eval_perf` debug output and the step-1 quantization cfg of the SiLU baseline. `tests/test_models.py` checks every config against its model folder.
+`test_core`, `test_rknn` and `test_npu_trace` check against legacy fixtures, written once by `tests/make_fixtures.py` and `tests/make_trace_fixtures.py` at tag `legacy-final`. The others are plain unit tests.
