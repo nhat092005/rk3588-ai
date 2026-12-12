@@ -15,3 +15,6 @@ experiments/runs/*/plots/sample_predictions/
 experiments/**/*.onnx
 experiments/**/*.log.gz
 experiments/npu/**/results/
+
+ai/research/**/runs/
+ai/research/**/upload_to_drive/
