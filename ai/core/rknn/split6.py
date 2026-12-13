@@ -36,6 +36,11 @@ def attach_split6(
     raises).
     """
     head = model.model[-1]
+    if not hasattr(head, "one2many"):
+        raise ValueError(
+            f"--split6 needs a Detect head with one2many, got "
+            f"{type(head).__name__}"
+        )
     torch.manual_seed(0)
     x = torch.rand(1, 3, *imgsz)
     with torch.no_grad():
