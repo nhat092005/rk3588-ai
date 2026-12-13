@@ -14,6 +14,7 @@ import argparse
 import datetime
 import json
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import cv2
@@ -58,6 +59,20 @@ def load_model(model_dir: Path, core_mask: str) -> tuple[RKNNLite, bool]:
     return rknn, boxes_normalized(meta)
 
 
+def model_io_fns(model_dir: Path) -> tuple[tuple[int, int], bool, Callable]:
+    """Return (imgsz, split6, post_fn) from the model metadata."""
+    meta = yaml.safe_load((model_dir / "metadata.yaml").read_text())
+    imgsz = input_hw(meta["imgsz"])
+    split6 = bool(meta.get("split_head_6out"))
+    normalized = boxes_normalized(meta)
+
+    def post_fn(outs: list, info: tuple) -> object:
+        pred = decode_split6(outs, imgsz) if split6 else outs[0]
+        return postprocess(pred, info, normalized, imgsz=imgsz)
+
+    return imgsz, split6, post_fn
+
+
 def main() -> None:
     """Run tier-2 NPU latency benchmark and write JSON report."""
     parser = argparse.ArgumentParser()
@@ -72,14 +87,7 @@ def main() -> None:
 
     images = list_images(args.images)
     rknn, normalized = load_model(args.model, args.core_mask)
-    model_meta = yaml.safe_load((args.model / "metadata.yaml").read_text())
-    imgsz = input_hw(model_meta["imgsz"])
-    split6 = bool(model_meta.get("split_head_6out"))
-
-    def post_fn(outs: list, meta: tuple) -> object:
-        pred = decode_split6(outs, imgsz) if split6 else outs[0]
-        return postprocess(pred, meta, normalized, imgsz=imgsz)
-
+    imgsz, split6, post_fn = model_io_fns(args.model)
     freq_before = frequency_state()
 
     warm = cv2.imread(str(images[0]))

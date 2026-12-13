@@ -18,14 +18,14 @@ from pathlib import Path
 import cv2
 
 from ai.board.bench import WARMUP
-from ai.board.bench.bench_npu import CORE_MASK, load_model
+from ai.board.bench.bench_npu import CORE_MASK, load_model, model_io_fns
 from rk3588_common.board_env import (
     ResourceMonitor,
     frequency_state,
     summarize,
     system_info,
 )
-from rk3588_common.model_io import list_images, postprocess, preprocess
+from rk3588_common.model_io import list_images, preprocess
 from rk3588_common.provenance import add_provenance_args, board_provenance
 
 
@@ -59,12 +59,13 @@ def main() -> None:
         cv2.imread(str(p)) for p in list_images(args.images)[: args.cache]
     ]
     contexts = [load_model(args.model, m) for m in masks]
+    imgsz, split6, post_fn = model_io_fns(args.model)
     freq_before = frequency_state()
 
-    for rknn, normalized in contexts:
+    for rknn, _ in contexts:
         for _ in range(WARMUP):
-            inp, meta = preprocess(frames[0])
-            postprocess(rknn.inference(inputs=[inp])[0], meta, normalized)
+            inp, meta = preprocess(frames[0], imgsz)
+            post_fn(rknn.inference(inputs=[inp]), meta)
 
     counter = itertools.count()
     lock = threading.Lock()
@@ -72,7 +73,7 @@ def main() -> None:
     start = threading.Barrier(len(contexts) + 1)
 
     def worker(k: int) -> None:
-        rknn, normalized = contexts[k]
+        rknn, _ = contexts[k]
         start.wait()
         while True:
             with lock:
@@ -80,8 +81,8 @@ def main() -> None:
             if i >= args.frames:
                 return
             t0 = time.perf_counter()
-            inp, meta = preprocess(frames[i % len(frames)])
-            postprocess(rknn.inference(inputs=[inp])[0], meta, normalized)
+            inp, meta = preprocess(frames[i % len(frames)], imgsz)
+            post_fn(rknn.inference(inputs=[inp]), meta)
             latencies[k].append((time.perf_counter() - t0) * 1e3)
 
     threads = [
@@ -103,6 +104,8 @@ def main() -> None:
         **board_provenance(args, next(args.model.glob("*.rknn"))),
         "runtime": "rknnlite, python threads",
         "model": str(args.model),
+        "imgsz": list(imgsz),
+        "split_head_6out": split6,
         "contexts": len(contexts),
         "core_masks": masks,
         "images": args.images,
