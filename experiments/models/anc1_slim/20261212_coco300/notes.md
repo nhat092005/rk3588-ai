@@ -129,18 +129,23 @@ Safety AP = mean AP50-95 of NoHelmet and NoVest.
 - These numbers are not comparable with `ppe_6class` test (other
   images, crop drops boxes; see the data card).
 
-Tier 2 on the board (`bench/tier2_int8_6out_CORE_0_1_2.json`): one
-pass over the 347 test images, CORE_0_1_2, frequencies locked,
-post = six-output decode + NMS on the CPU.
+Tier 2 on the board (`bench/tier2_int8_6out_<mask>.json`, ai
+`1b6dfcc`): one pass over the 347 test images, frequencies locked,
+after a reboot, post = six-output decode + NMS on the CPU. A VS Code
+remote server was connected to the board (idle apart from its own
+processes). Ranges over 3 seeds, ms:
 
-| Line | NPU p50 (ms) | E2E p50 (ms) | E2E p95 (ms) |
-|---|---|---|---|
-| scratch (3 seeds) | 8.08 to 8.10 | 12.93 to 13.00 | 15.08 to 15.16 |
-| coco300 (3 seeds) | 8.06 to 8.08 | 12.93 to 12.97 | 15.15 to 15.17 |
+| Line | Core mask | NPU p50 | E2E p50 | E2E p95 |
+|---|---|---|---|---|
+| scratch | AUTO | 17.30 to 17.32 | 22.27 to 22.29 | 24.37 to 24.42 |
+| coco300 | AUTO | 17.31 to 17.32 | 22.25 to 22.28 | 24.36 to 24.50 |
+| scratch | CORE_0_1_2 | 8.70 to 9.00 | 13.90 to 13.95 | 16.30 to 16.53 |
+| coco300 | CORE_0_1_2 | 8.83 to 8.95 | 13.96 to 14.00 | 16.27 to 16.39 |
 
-Same architecture, so the latency is the same within noise. The board
-had a CPU0 tasklet storm during the measurement (`ksoftirqd/0` about
-94%, no hardware IRQ source); not traced.
+Same architecture, so the latency is the same within noise. A first
+pass before the reboot, during a CPU0 tasklet storm, gave NPU p50
+8.06 to 8.10 ms and E2E p50 about 12.95 ms at CORE_0_1_2, about 1 ms
+lower; the cause of the difference was not tested.
 
 Check before these runs: scratch s0 `last.pt` (the weights of the
 2026-12-06 export) gave FP32 0.6731 and board INT8 0.6703, equal to
@@ -152,6 +157,3 @@ calibration list differ (about 1,400 bytes).
 
 - Leaderboard rows for `ppe_6class_4x3` (schema decision pending).
 - Gap between the lines: see Limits, not only the pretraining.
-- Re-measure tier 2 on a clean board (after a reboot) before a thesis
-  or assets table cites the latency; the two lines ran under the same
-  conditions, so their comparison stands.
