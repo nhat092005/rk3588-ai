@@ -218,7 +218,7 @@ def npu_precisions(seeds: dict[str, str]) -> tuple[str, ...]:
     the export of a rectangular input) have INT8 6-out only; the others
     FP16 and INT8.
     """
-    if all(
+    if seeds and all(
         (RUNS_DIR / rid / "export_int8_6out.json").exists()
         for rid in seeds.values()
     ):
@@ -807,15 +807,16 @@ def table_i(b: Builder, runs: dict) -> str:
     rows = []
     for model, seeds in runs.items():
         bench = RUNS_DIR / seeds.get(HW_SEED, "?") / "bench"
+        int8 = npu_precisions(seeds)[-1]  # int8 or int8_6out
         for mask in [*MASKS_1CTX, MASKS_3CTX]:
-            thr = bench / f"throughput_int8_{mask.replace(',', '-')}.json"
+            thr = bench / f"throughput_{int8}_{mask.replace(',', '-')}.json"
             r = f"{model}/{mask}"
             npu = (
                 b.cell(
                     "I",
                     r,
                     "npu_ms",
-                    bench / f"tier1_int8_{mask}.json",
+                    bench / f"tier1_{int8}_{mask}.json",
                     ["npu_latency_ms"],
                     "{:.2f}",
                 )
