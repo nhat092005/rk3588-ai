@@ -211,6 +211,21 @@ def md_table(header: list[str], rows: list[list[str]]) -> str:
     return "\n".join(lines)
 
 
+def npu_precisions(seeds: dict[str, str]) -> tuple[str, ...]:
+    """Return the NPU precisions shown for a model.
+
+    Runs exported with the six-output split head (export_npu --split6,
+    the export of a rectangular input) have INT8 6-out only; the others
+    FP16 and INT8.
+    """
+    if all(
+        (RUNS_DIR / rid / "export_int8_6out.json").exists()
+        for rid in seeds.values()
+    ):
+        return ("int8_6out",)
+    return ("fp16", "int8")
+
+
 # ---- tables ----------------------------------------------------------
 def table_a(b: Builder) -> str:
     """Build Table A (Dataset Summary)."""
@@ -534,7 +549,7 @@ def table_f(b: Builder, runs: dict) -> str:
                 )
                 else ()
             )
-            for prec in ("fp32", "fp16", "int8", *h5):
+            for prec in ("fp32", *npu_precisions(seeds), *h5):
                 tag = "pt_fp32" if prec == "fp32" else f"rknn_{prec}"
                 row = [model, prec.upper()]
                 maps = []
@@ -613,7 +628,7 @@ def table_g(b: Builder, runs: dict) -> str:
     rows = []
     for model, seeds in runs.items():
         rid = seeds.get(HW_SEED, "?")
-        for prec in ("fp16", "int8"):
+        for prec in npu_precisions(seeds):
             t1 = RUNS_DIR / rid / "bench" / f"tier1_{prec}_AUTO.json"
             t2 = RUNS_DIR / rid / "bench" / f"tier2_{prec}_AUTO.json"
             b.sha_check(rid, prec, [t1, t2])
@@ -683,7 +698,8 @@ def table_g(b: Builder, runs: dict) -> str:
             f"# Table G. Latency Breakdown (ms): `{b.dataset}`",
             "",
             "NPU (tier 1) = median of 5 `eval_perf` calls; other columns "
-            "from tier 2 on the board (`ppe6_test`, core_mask AUTO). "
+            "from tier 2 on the board "
+            f"(`{EVAL_SETS_BY_DATASET[b.dataset][0]}`, core_mask AUTO). "
             "FPS_latency = 1000 / E2E mean.",
             "",
             md_table(
@@ -712,21 +728,24 @@ def table_h(b: Builder, runs: dict) -> str:
         rid = seeds.get(HW_SEED, "?")
         bench, ev = RUNS_DIR / rid / "bench", RUNS_DIR / rid / "eval"
         test = EVAL_SETS_BY_DATASET[b.dataset][0]
+        npu_label = {
+            "fp16": "FP16",
+            "int8": "INT8",
+            "int8_6out": "INT8 6-out",
+        }
         for device, bfile, efile in (
             (
                 "CPU board, ONNX FP32 (4 thread)",
                 bench / "tier2_cpu_onnx_t4.json",
                 ev / f"pt_fp32_{test}.json",
             ),
-            (
-                "NPU board, RKNN FP16",
-                bench / "tier2_fp16_AUTO.json",
-                ev / f"rknn_fp16_{test}.json",
-            ),
-            (
-                "NPU board, RKNN INT8",
-                bench / "tier2_int8_AUTO.json",
-                ev / f"rknn_int8_{test}.json",
+            *(
+                (
+                    f"NPU board, RKNN {npu_label[prec]}",
+                    bench / f"tier2_{prec}_AUTO.json",
+                    ev / f"rknn_{prec}_{test}.json",
+                )
+                for prec in npu_precisions(seeds)
             ),
             (
                 "PC GPU (reference), PyTorch FP32",
@@ -960,7 +979,7 @@ def table_l(b: Builder, runs: dict) -> str:
     rows = []
     for model, seeds in runs.items():
         bench = RUNS_DIR / seeds.get(HW_SEED, "?") / "bench"
-        for prec in ("fp16", "int8"):
+        for prec in npu_precisions(seeds):
             t2, t1 = (
                 bench / f"tier2_{prec}_AUTO.json",
                 bench / f"tier1_{prec}_AUTO.json",
