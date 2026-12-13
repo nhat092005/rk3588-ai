@@ -47,10 +47,15 @@ EVAL_SETS = {
         "ppe_6class",
         "test",
     ),  # common test set for every model (350 images)
+    "ppe6_4x3_test": (
+        "ppe_6class_4x3",
+        "test",
+    ),  # the same test images cropped to the 4:3 camera frame (347)
 }
 # Eval sets reported for a model trained on each dataset.
 EVAL_SETS_BY_DATASET = {
     "ppe_6class": ["ppe6_test"],
+    "ppe_6class_4x3": ["ppe6_4x3_test"],
 }
 
 # A backend maps a uint8 RGB NCHW batch (1, 3, imgsz, imgsz) and its

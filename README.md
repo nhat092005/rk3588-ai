@@ -37,6 +37,17 @@ make help                                           # every target
 | `make tables DATASET=<ds>` | Report tables |
 | `make test` | Tests |
 
+## Rectangular input and the six-output head
+
+The input size of a run is `imgsz` in its `config.yaml` (an int or `[H, W]`, default 640). `evaluate` reads it; the board scripts read it from the model's `metadata.yaml`. A run at another size than 640 is exported only with the six-output split head (the head deploy runs), calibrated on the dataset's `calib_<H>x<W>/` set:
+
+| Step | Command |
+|---|---|
+| Export | `python -m ai.automation.pipeline.export_npu <id> --split6` (writes `weights/rknn_int8_6out/`, `export_int8_6out.json`) |
+| FP32 | `make evaluate RUN=<id> BACKEND=pt` |
+| INT8 on the board | `python -m ai.automation.pipeline.evaluate <id> --backend rknn --precision int8 --variant 6out --board <b> --board-dir <d>` |
+| Tier 2 | `make bench-board RUN=<id> PREC=int8_6out CORE_MASK=CORE_0_1_2 BOARD_IMAGES=data/ppe_6class_4x3/test/images` |
+
 ## Two sets of thresholds
 
 | Use | Constants | Home |

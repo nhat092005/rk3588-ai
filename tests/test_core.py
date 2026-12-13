@@ -76,8 +76,14 @@ def test_protocol_constants():
 
 
 def test_eval_sets():
-    assert evaluator.EVAL_SETS == {"ppe6_test": ("ppe_6class", "test")}
-    assert evaluator.EVAL_SETS_BY_DATASET == {"ppe_6class": ["ppe6_test"]}
+    assert evaluator.EVAL_SETS == {
+        "ppe6_test": ("ppe_6class", "test"),
+        "ppe6_4x3_test": ("ppe_6class_4x3", "test"),
+    }
+    assert evaluator.EVAL_SETS_BY_DATASET == {
+        "ppe_6class": ["ppe6_test"],
+        "ppe_6class_4x3": ["ppe6_4x3_test"],
+    }
 
 
 def test_code_repos():

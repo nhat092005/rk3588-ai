@@ -2,7 +2,9 @@
 
 Writes runs/<run_id>/weights/rknn_<precision>/ (.rknn + metadata,
 git-ignored) and best.onnx (board CPU baseline, Table H), plus tracked
-runs/<run_id>/export_<precision>.json.
+runs/<run_id>/export_<precision>.json. With --split6: INT8 with the
+six-output split head at the run's input size (config.yaml imgsz),
+weights/rknn_int8_6out/ and export_int8_6out.json, no best.onnx.
 """
 
 import argparse
@@ -21,7 +23,9 @@ from ai.core.rknn.calibration import (
     sample_calibration_images,
     write_letterboxed_calib,
 )
+from ai.core.rknn.split6 import export_split6
 from ai.paths import RUNS_DIR
+from rk3588_common.model_io import IMGSZ, input_hw
 from rk3588_common.provenance import file_sha256, provenance
 
 # Calibration set (protocol v1): 300 train images, >=20/class, seed 0.
@@ -85,6 +89,60 @@ def reuse_calibration(src_run: str, out_dir: Path) -> dict:
     }
 
 
+def dataset_calibration(
+    dataset: str, imgsz: tuple[int, int]
+) -> tuple[Path, dict]:
+    """Return calib.txt and record of data/<dataset>/calib_<H>x<W>/.
+
+    The dataset's own calibration set at the input size (see its
+    DATA_CARD.md), used as is.
+    """
+    h, w = imgsz
+    name = f"calib_{h}x{w}"
+    calib_txt = Path(load_dataset_yaml(dataset)["path"]) / name / "calib.txt"
+    if not calib_txt.exists():
+        raise SystemExit(f"{calib_txt} does not exist")
+    images = [Path(p) for p in calib_txt.read_text().split()]
+    return calib_txt, {
+        "source": f"{dataset}/{name}",
+        "n": len(images),
+        "calib_txt_sha256": file_sha256(calib_txt),
+        "png_md5": hashlib.md5(
+            "\n".join(f"{p.name} {file_sha256(p)}" for p in images).encode()
+        ).hexdigest(),
+    }
+
+
+def export_run_split6(run_id: str, train_cfg: dict) -> Path:
+    """Export a run as INT8 split6 RKNN; return its JSON record path."""
+    run_dir = RUNS_DIR / run_id
+    imgsz = input_hw(train_cfg.get("imgsz", IMGSZ))
+    calib_txt, calib = dataset_calibration(train_cfg["dataset"], imgsz)
+    weights = run_dir / "weights" / "best.pt"
+    facts = export_split6(
+        weights, imgsz, calib_txt, run_dir / "weights" / "rknn_int8_6out"
+    )
+    rknn_path, onnx_path = facts.pop("rknn_file"), facts.pop("onnx_file")
+    record = {
+        "run_id": run_id,
+        "precision": "int8",
+        "head": "split6",
+        "export_tier": "rknn_toolkit2_api",
+        "weights_sha256": file_sha256(weights),
+        "rknn_path": str(rknn_path.relative_to(run_dir)),
+        "rknn_size_mb": round(rknn_path.stat().st_size / 2**20, 3),
+        "onnx_path": str(onnx_path.relative_to(run_dir)),
+        **facts,
+        **provenance(code_repos()),
+        "rknn_toolkit2_version": version("rknn-toolkit2"),
+        "onnx_version": version("onnx"),
+        "calibration": calib,
+    }
+    out_path = run_dir / "export_int8_6out.json"
+    out_path.write_text(json.dumps(record, indent=2) + "\n")
+    return out_path
+
+
 def main() -> None:
     """Export a run to RKNN and ONNX and write export metadata JSON."""
     parser = argparse.ArgumentParser()
@@ -110,11 +168,28 @@ def main() -> None:
             "(float16 box-decode tail, the standard INT8)"
         ),
     )
+    parser.add_argument(
+        "--split6",
+        action="store_true",
+        help=(
+            "INT8 with the six-output split head at the run's input size, "
+            "calibrated on the dataset's calib_<H>x<W>/ set"
+        ),
+    )
     args = parser.parse_args()
 
     run_dir = RUNS_DIR / args.run_id
     weights_dir = run_dir / "weights"
     train_cfg = yaml.safe_load((run_dir / "config.yaml").read_text())
+    if args.split6:
+        if args.quantize != 8 or args.recipe or args.calib_from:
+            parser.error(
+                "--split6 takes no --quantize 16, --recipe or --calib-from"
+            )
+        print(f"Done: {export_run_split6(args.run_id, train_cfg)}")
+        return
+    if input_hw(train_cfg.get("imgsz", IMGSZ)) != (IMGSZ, IMGSZ):
+        parser.error("a run at another input size needs --split6")
     if args.recipe and args.quantize != 8:
         parser.error("--recipe needs --quantize 8")
     precision = (
