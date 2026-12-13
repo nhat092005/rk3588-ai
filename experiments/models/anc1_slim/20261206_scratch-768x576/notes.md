@@ -43,11 +43,14 @@ two phases are not on the same images and are not comparable.
 These are not leaderboard numbers: the leaderboard uses the protocol
 evaluator on `test`.
 
-## Open
+## Test results
 
-- Protocol evaluation at (576, 768) on `ppe_6class_4x3/test`, INT8
-  6-out export and board latency wait for the pipeline extension
-  (eval set, (H, W) export and calibration, 6-out export).
-- Exports and board results made on 2026-12-06 stay in
-  `tmp/01_research/2026-12-06_anc1-slim-4x3/` (`rknn/`, `results/`)
-  until the pipeline reruns them.
+Protocol v2 on `ppe_6class_4x3/test`, FP32 and board INT8 (six-output
+head), with tier-2 latency: in
+`experiments/models/anc1_slim/20261212_coco300/notes.md`, next to the
+COCO-pretrained line. Mean of 3 seeds: FP32 0.6741, INT8 0.6704
+AP50-95. The 2026-12-06 accuracy in
+`tmp/01_research/2026-12-06_anc1-slim-4x3/` was reproduced on every
+class (scratch s0 `last.pt`: FP32 0.6731, board INT8 0.6703). The
+`.rknn` bytes were not (RKNN-Toolkit2 builds differ run to run), and
+the latency was not compared (frequencies were not locked then).
