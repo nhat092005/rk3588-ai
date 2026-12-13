@@ -39,6 +39,17 @@ and sha256 in each `SOURCE.txt`):
 | `experiments/runs/coco2017_anc1_slim_coco80_300ep_s0/` | Stage 1, with `eval/coco_val2017/` (pycocotools) |
 | `experiments/runs/ppe_6class_4x3_anc1_slim_coco300_120ep_s{0,1,2}/` | Phase 2b; phase 2a in `phase1/` |
 
+The stage 1 weights are the start of any later PPE fine-tuning
+(`PRETRAINED` of `ai/models/anc1_slim_coco300/`), so a new dataset
+needs only phases 2a and 2b. They are not in git (no large files in
+the repos); copies: this run folder, the zip parts on Google Drive
+(`MyDrive/rk3588_anc1_coco300/`). Check a copy with sha256:
+
+| File | sha256 |
+|---|---|
+| `weights/best.pt` | `bde7fd369b96e0de3ec0013740bb8e8446d3aadb0da83eebd39ef8d81d86b46c` |
+| `weights/last.pt` | `2db55bdd29aed2ee63e61552614d0f294b43a8b87470d769ce7f0aa5f8d02e0d` |
+
 Every copied file matches the sha256 of the run's
 `artifact_manifest.json`. Data issues, all recorded in `SOURCE.txt`:
 
@@ -89,8 +100,60 @@ used to pick the weights.
   against 185 epochs, batch 8, lr0 0.001; other GPU. A gap between the
   two lines cannot be put on the pretraining alone.
 
+## Test results (protocol v2, 2026-12-13)
+
+Both lines, `weights/best.pt` of each run, scored with the same code.
+The eval JSONs were re-scored at ai `6b6bcf9` (clean, board INT8 from
+the saved dumps) with identical numbers. The export, dump and tier-2
+JSONs were made just before that commit and record `dirty`; no Python
+file changed between those runs and the commit. FP32 = `eval/pt_fp32_ppe6_4x3_test.json`; INT8 = six-output
+split head, calibrated on `ppe_6class_4x3/calib_576x768`, run on the
+board (`eval/rknn_int8_6out_ppe6_4x3_test.json`). Test = 347 images.
+Safety AP = mean AP50-95 of NoHelmet and NoVest.
+
+| Line | Seed | FP32 AP50-95 | INT8 AP50-95 | FP32 Safety AP | INT8 Safety AP |
+|---|---|---|---|---|---|
+| scratch | 0 | 0.6737 | 0.6697 | 0.6477 | 0.6449 |
+| scratch | 1 | 0.6728 | 0.6694 | 0.6476 | 0.6452 |
+| scratch | 2 | 0.6759 | 0.6721 | 0.6522 | 0.6481 |
+| coco300 | 0 | 0.7025 | 0.6899 | 0.6794 | 0.6683 |
+| coco300 | 1 | 0.6999 | 0.6887 | 0.6800 | 0.6716 |
+| coco300 | 2 | 0.7016 | 0.6884 | 0.6787 | 0.6692 |
+| scratch | mean | 0.6741 | 0.6704 | 0.6492 | 0.6460 |
+| coco300 | mean | 0.7013 | 0.6890 | 0.6794 | 0.6697 |
+
+- coco300 is higher on every seed, FP32 and INT8; the 3 seeds of the
+  two lines do not overlap.
+- INT8 costs coco300 0.011 to 0.013 AP50-95, the scratch line 0.003
+  to 0.004.
+- These numbers are not comparable with `ppe_6class` test (other
+  images, crop drops boxes; see the data card).
+
+Tier 2 on the board (`bench/tier2_int8_6out_<mask>.json`, ai
+`1b6dfcc`): one pass over the 347 test images, frequencies locked,
+after a reboot, post = six-output decode + NMS on the CPU. A VS Code
+remote server was connected to the board (idle apart from its own
+processes). Ranges over 3 seeds, ms:
+
+| Line | Core mask | NPU p50 | E2E p50 | E2E p95 |
+|---|---|---|---|---|
+| scratch | AUTO | 17.30 to 17.32 | 22.27 to 22.29 | 24.37 to 24.42 |
+| coco300 | AUTO | 17.31 to 17.32 | 22.25 to 22.28 | 24.36 to 24.50 |
+| scratch | CORE_0_1_2 | 8.70 to 9.00 | 13.90 to 13.95 | 16.30 to 16.53 |
+| coco300 | CORE_0_1_2 | 8.83 to 8.95 | 13.96 to 14.00 | 16.27 to 16.39 |
+
+Same architecture, so the latency is the same within noise. A first
+pass before the reboot, during a CPU0 tasklet storm, gave NPU p50
+8.06 to 8.10 ms and E2E p50 about 12.95 ms at CORE_0_1_2, about 1 ms
+lower; the cause of the difference was not tested.
+
+Check before these runs: scratch s0 `last.pt` (the weights of the
+2026-12-06 export) gave FP32 0.6731 and board INT8 0.6703, equal to
+the 2026-12-06 results on every class. The `.rknn` bytes cannot be
+compared: two RKNN-Toolkit2 2.3.2 builds of the same ONNX and
+calibration list differ (about 1,400 bytes).
+
 ## Open
 
-- Protocol evaluation at (576, 768) on `ppe_6class_4x3/test`, INT8
-  6-out export and board latency for these 3 runs and the 3 scratch
-  runs with the same evaluator, after the pipeline extension.
+- Leaderboard rows for `ppe_6class_4x3` (schema decision pending).
+- Gap between the lines: see Limits, not only the pretraining.

@@ -3,7 +3,9 @@
 Runs 20 warmup frames, then one timed pass over the test set
 (pre/npu/post/e2e per image, file read/decode excluded) for Tables G, H,
 and L. Resource usage (VmRSS, CPU, NPU temperature) is sampled during
-the pass. Usage (on the board, in <board dir>/ai):
+the pass. The input size is the model's (metadata.yaml imgsz); for a
+six-output split head, post includes the CPU decode. Usage (on the
+board, in <board dir>/ai):
     ../.venv/bin/python -m ai.board.bench.bench_npu \
         --model <dir> --images <dir> --out <json>
 """
@@ -19,6 +21,7 @@ import yaml
 from rknnlite.api import RKNNLite
 
 from ai.board.bench import WARMUP
+from ai.board.split6 import decode_split6
 from rk3588_common.board_env import (
     ResourceMonitor,
     frequency_state,
@@ -27,6 +30,7 @@ from rk3588_common.board_env import (
 )
 from rk3588_common.model_io import (
     boxes_normalized,
+    input_hw,
     list_images,
     postprocess,
     preprocess,
@@ -68,23 +72,31 @@ def main() -> None:
 
     images = list_images(args.images)
     rknn, normalized = load_model(args.model, args.core_mask)
+    model_meta = yaml.safe_load((args.model / "metadata.yaml").read_text())
+    imgsz = input_hw(model_meta["imgsz"])
+    split6 = bool(model_meta.get("split_head_6out"))
+
+    def post_fn(outs: list, meta: tuple) -> object:
+        pred = decode_split6(outs, imgsz) if split6 else outs[0]
+        return postprocess(pred, meta, normalized, imgsz=imgsz)
+
     freq_before = frequency_state()
 
     warm = cv2.imread(str(images[0]))
     for _ in range(WARMUP):
-        inp, meta = preprocess(warm)
-        postprocess(rknn.inference(inputs=[inp])[0], meta, normalized)
+        inp, meta = preprocess(warm, imgsz)
+        post_fn(rknn.inference(inputs=[inp]), meta)
 
     pre, npu, post, e2e, n_det = [], [], [], [], []
     with ResourceMonitor() as monitor:
         for path in images:
             bgr = cv2.imread(str(path))
             t0 = time.perf_counter()
-            inp, meta = preprocess(bgr)
+            inp, meta = preprocess(bgr, imgsz)
             t1 = time.perf_counter()
-            out = rknn.inference(inputs=[inp])[0]
+            outs = rknn.inference(inputs=[inp])
             t2 = time.perf_counter()
-            det = postprocess(out, meta, normalized)
+            det = post_fn(outs, meta)
             t3 = time.perf_counter()
             pre.append((t1 - t0) * 1e3)
             npu.append((t2 - t1) * 1e3)
@@ -100,6 +112,8 @@ def main() -> None:
         "runtime": "rknnlite",
         "model": str(args.model),
         "normalized_boxes": normalized,
+        "imgsz": list(imgsz),
+        "split_head_6out": split6,
         "core_mask": args.core_mask,
         "contexts": 1,
         "images": args.images,
